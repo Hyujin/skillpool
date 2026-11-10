@@ -1,0 +1,628 @@
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #f1f5f9;
+  font-family: Arial, sans-serif;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 36px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+  color: #1e293b;
+}
+
+.login-card h1,
+.login-card p {
+  text-align: center;
+}
+
+.login-card p {
+  color: #64748b;
+  margin-bottom: 28px;
+}
+
+.login-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-card input {
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: white;
+  color: #1e293b;
+}
+
+.login-card button {
+  padding: 12px;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-top: 12px;
+}
+
+.login-card small {
+  display: block;
+  text-align: center;
+  margin-top: 24px;
+  color: #64748b;
+}
+
+
+/* [START] DASH-002: Employee dashboard styles */
+
+.dashboard-page {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 6%;
+  background: white;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.dashboard-header h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.dashboard-header button {
+  padding: 10px 18px;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dashboard-content {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 40px 24px;
+}
+
+.dashboard-content h2 {
+  margin-bottom: 8px;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 32px;
+}
+
+.dashboard-panel {
+  padding: 24px;
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+}
+
+.dashboard-panel h3 {
+  margin-top: 0;
+}
+
+@media (max-width: 650px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* [END] DASH-002 */
+
+/* [START] SKILL-007: My Skills panel styling */
+
+.dashboard-panel .skills-description {
+  margin: 0 0 20px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  margin: 16px 0 24px;
+  list-style: none;
+}
+
+.skills-list li {
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.skills-list strong {
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.skills-list p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.skills-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.skills-form h4 {
+  margin: 0;
+  font-size: 16px;
+  color: #172033;
+}
+
+.skills-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.skills-field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.skills-field select,
+.skills-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  font-size: 14px;
+}
+
+.skills-field select:focus,
+.skills-field input:focus {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+  border-color: #2563eb;
+}
+
+.skills-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skills-submit {
+  align-self: flex-end;
+  padding: 11px 20px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skills-submit:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.skills-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.skills-message {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.skills-message-success {
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.skills-message-error {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+@media (max-width: 450px) {
+  .skills-field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .skills-submit {
+    width: 100%;
+  }
+}
+
+/* [END] SKILL-007 */
+
+/* [START] SKILL-008: Add Skill modal styling */
+
+.skills-panel-header,
+.skills-item-header,
+.skills-modal-header,
+.skills-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skills-panel-header {
+  margin-bottom: 18px;
+}
+
+.skills-panel-header h3 {
+  margin: 0;
+}
+
+.skills-add-button,
+.skills-submit {
+  padding: 10px 16px;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skills-add-button:disabled,
+.skills-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.skills-proficiency {
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.skills-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.skills-modal {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 28px;
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+}
+
+.skills-modal-header h3 {
+  margin: 0;
+}
+
+.skills-modal-close {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 28px;
+  cursor: pointer;
+}
+
+.skills-modal .skills-form {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.skills-modal-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.skills-cancel-button {
+  padding: 10px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  color: #334155;
+  cursor: pointer;
+}
+
+@media (max-width: 450px) {
+  .skills-modal {
+    padding: 20px;
+  }
+}
+
+/* [END] SKILL-008 */
+
+/* [START] DASH-006: Consistent dashboard card styling */
+
+.dashboard-page {
+  font-family: Arial, sans-serif;
+}
+
+.dashboard-content > p {
+  color: #64748b;
+  line-height: 1.6;
+}
+
+.dashboard-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard-section-header h3 {
+  margin: 0;
+}
+
+.dashboard-section-status {
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-empty-state {
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.dashboard-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 24px;
+}
+
+.dashboard-empty-state h4 {
+  margin: 0 0 8px;
+  color: #334155;
+  font-size: 15px;
+}
+
+.dashboard-empty-state p {
+  max-width: 290px;
+  margin: 0 auto;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* [END] DASH-006 */
+
+/* [START] PROFILE-005: Employee profile styling */
+
+.profile-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.profile-section-header h3 {
+  margin: 0;
+}
+
+.profile-role-badge {
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.profile-identity-details {
+  min-width: 0;
+}
+
+.profile-identity-details h4 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: #172033;
+}
+
+.profile-identity-details p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.profile-details {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 24px;
+}
+
+.profile-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.profile-detail-row span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.profile-detail-row strong {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 450px) {
+  .profile-detail-row {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .profile-detail-row strong {
+    text-align: left;
+  }
+}
+
+/* [END] PROFILE-005 */
+
+/* [START] SKILL-012: Edit Skill button styling */
+
+.skills-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.skills-edit-button {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: white;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skills-edit-button:hover {
+  background: #eff6ff;
+}
+
+/* [END] SKILL-012 */
+
+/* [START] SKILL-016: Delete Skill styling */
+
+.skills-delete-button {
+  padding: 6px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skills-delete-button:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.skills-delete-modal {
+  max-width: 420px;
+}
+
+.skills-delete-modal p {
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.skills-delete-warning {
+  padding: 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b !important;
+  font-size: 13px !important;
+}
+
+.skills-confirm-delete {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #dc2626;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skills-confirm-delete:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.skills-confirm-delete:disabled,
+.skills-delete-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* [END] SKILL-016 */

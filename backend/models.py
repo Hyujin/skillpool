@@ -1,0 +1,161 @@
+
+"""
+Module: models.py
+Project: TeyvatCore
+Description: SQLAlchemy database models.
+Revision History:
+    2026-11-10 | Initial creation | Define employee model | Eugene  Cortes
+"""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+# [START] MODEL-001: Define database model base
+class Base(DeclarativeBase):
+    """Base class for SQLAlchemy models."""
+    pass
+# [END] MODEL-001
+
+
+# [START] MODEL-002: Define employee table
+class Employee(Base):
+    """Represent an employee authorized to access TeyvatCore."""
+
+    __tablename__ = "employees"
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255), unique=True, nullable=False, index=True
+    )
+
+    full_name: Mapped[str] = mapped_column(
+        String(150), nullable=False
+    )
+
+    hashed_password: Mapped[str] = mapped_column(
+        String(255), nullable=False
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="employee"
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+# [END] MODEL-002
+
+# [START] MODEL-003: Define skills catalog
+class Skill(Base):
+    """
+    Represent a standardized technical skill.
+
+    Examples:
+        Java, Python, React, PostgreSQL, Docker.
+    """
+
+    __tablename__ = "skills"
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    category: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False
+    )
+
+# [END] MODEL-003
+
+# [START] MODEL-004: Define employee skills
+class EmployeeSkill(Base):
+    """
+    Associate an employee with a technical skill.
+
+    Store the employee's proficiency and
+    years of practical experience.
+    """
+
+    __tablename__ = "employee_skills"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "employee_id",
+            "skill_id",
+            name="uq_employee_skill"
+        ),
+        CheckConstraint(
+            "proficiency IN "
+            "('Beginner', 'Intermediate', 'Advanced', 'Expert')",
+            name="ck_employee_skill_proficiency"
+        ),
+        CheckConstraint(
+            "years_experience >= 0",
+            name="ck_employee_skill_experience"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id"),
+        nullable=False,
+        index=True
+    )
+
+    skill_id: Mapped[int] = mapped_column(
+        ForeignKey("skills.id"),
+        nullable=False,
+        index=True
+    )
+
+    proficiency: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False
+    )
+
+    years_experience: Mapped[float] = mapped_column(
+        Numeric(4, 1, asdecimal=False),
+        nullable=False,
+        default=0
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False
+    )
+
+# [END] MODEL-004
