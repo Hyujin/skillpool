@@ -11,6 +11,9 @@ from fastapi import FastAPI
 from auth import router as auth_router
 from fastapi.middleware.cors import CORSMiddleware
 from skills import router as skills_router
+from files import router as files_router
+from certifications import router as certifications_router
+from projects import router as projects_router
 
 app = FastAPI(
     title="FastAPI Chatbot",
@@ -34,6 +37,18 @@ app.include_router(auth_router)
 # [START] API-003: Register skills API
 app.include_router(skills_router)
 # [END] API-003
+
+# [START] API-004: Register files API
+app.include_router(files_router)
+# [END] API-004
+
+# [START] API-005: Register certifications API
+app.include_router(certifications_router)
+# [END] API-005
+
+# [START] API-006: Register projects API
+app.include_router(projects_router)
+# [END] API-006
 
 # [START] APP-003: Configure frontend CORS
 

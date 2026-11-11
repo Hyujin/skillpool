@@ -8,7 +8,7 @@ Revision History:
 """
 
 from database import engine
-from models import Base, Employee, Skill, EmployeeSkill
+from models import Base, Employee, Skill, EmployeeSkill, EmployeeFile, Certification
 
 
 # [START] DB-004: Initialize database schema

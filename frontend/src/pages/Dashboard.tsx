@@ -9,6 +9,9 @@
 import type { Employee } from "../App";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
+import CertificationsOverview from "../components/CertificationsOverview";
+import ProjectExperienceOverview from "../components/ProjectExperienceOverview";
+
 
 interface DashboardProps {
   employee: Employee;
@@ -36,44 +39,16 @@ function Dashboard({ employee, onLogout }: DashboardProps) {
 
           <SkillsOverview />
 
-          {/* [START] DASH-004: Certifications empty state */}
-          <article className="dashboard-panel">
-            <div className="dashboard-section-header">
-              <h3>Certifications</h3>
-              <span className="dashboard-section-status">Coming soon</span>
-            </div>
-
-            <div className="dashboard-empty-state">
-              <div className="dashboard-empty-icon" aria-hidden="true">
-                ◇
-              </div>
-              <h4>No certifications yet</h4>
-              <p>
-                Your professional certifications and credentials will appear
-                here.
-              </p>
-            </div>
-          </article>
+          {/* [START] DASH-004: Certifications overview */}
+          <CertificationsOverview />
           {/* [END] DASH-004 */}
 
           {/* [START] DASH-005: Project experience empty state */}
-          <article className="dashboard-panel">
-            <div className="dashboard-section-header">
-              <h3>Project Experience</h3>
-              <span className="dashboard-section-status">Coming soon</span>
-            </div>
 
-            <div className="dashboard-empty-state">
-              <div className="dashboard-empty-icon" aria-hidden="true">
-                ▤
-              </div>
-              <h4>No projects yet</h4>
-              <p>
-                Projects you've worked on and your contributions will appear
-                here.
-              </p>
-            </div>
-          </article>
+          {/* [START] DASH-005: Project experience overview */}
+          <ProjectExperienceOverview />
+          {/* [END] DASH-005 */}
+
           {/* [END] DASH-005 */}
         </div>
         {/* [END] DASH-003 */}

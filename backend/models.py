@@ -7,18 +7,22 @@ Revision History:
     2026-11-10 | Initial creation | Define employee model | Eugene  Cortes
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -159,3 +163,227 @@ class EmployeeSkill(Base):
     )
 
 # [END] MODEL-004
+
+# [START] MODEL-005: Define employee files
+class EmployeeFile(Base):
+    """
+    Store metadata for a file uploaded to an employee profile.
+
+    The file itself lives in storage (disk or object storage);
+    this row holds the pointer and details.
+    """
+
+    __tablename__ = "employee_files"
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('avatar', 'resume', 'certificate', 'other')",
+            name="ck_employee_file_kind"
+        ),
+        CheckConstraint(
+            "size_bytes > 0",
+            name="ck_employee_file_size"
+        ),
+        # Only one avatar per employee; other kinds can have many.
+        Index(
+            "uq_employee_avatar",
+            "employee_id",
+            unique=True,
+            postgresql_where=text("kind = 'avatar'")
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    kind: Mapped[str] = mapped_column(
+        String(30), nullable=False
+    )
+
+    original_filename: Mapped[str] = mapped_column(
+        String(255), nullable=False
+    )
+
+    storage_key: Mapped[str] = mapped_column(
+        String(255), unique=True, nullable=False
+    )
+
+    content_type: Mapped[str] = mapped_column(
+        String(100), nullable=False
+    )
+
+    size_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False
+    )
+
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+# [END] MODEL-005
+
+# [START] MODEL-006: Define employee certifications
+class Certification(Base):
+    """
+    Store professional certifications earned by an employee.
+    """
+
+    __tablename__ = "certifications"
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200), nullable=False
+    )
+
+    issuing_organization: Mapped[str] = mapped_column(
+        String(150), nullable=False
+    )
+
+    issue_date: Mapped[date] = mapped_column(
+        Date, nullable=False
+    )
+
+    expiration_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True
+    )
+
+    credential_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+
+    credential_url: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+# [END] 
+
+# [START] MODEL-007: Define projects
+class Project(Base):
+    """
+    Store projects created by employees or managers.
+    Employee assignments are stored separately.
+    """
+    __tablename__ = "projects"
+
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('employee', 'manager')",
+            name="ck_project_source"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200), nullable=False
+    )
+
+    client_name: Mapped[str | None] = mapped_column(
+        String(150), nullable=True
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        String(2000), nullable=True
+    )
+
+    source: Mapped[str] = mapped_column(
+        String(30), nullable=False
+    )
+
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("employees.id"),
+        nullable=False,
+        index=True
+    )
+
+    start_date: Mapped[date] = mapped_column(
+        Date, nullable=False
+    )
+
+    end_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+# [END] MODEL-007
+
+# [START] MODEL-008: Define employee project assignments
+class EmployeeProject(Base):
+    """
+    Associate employees with projects.
+
+    Store each employee's individual role and responsibilities.
+    A project may have multiple employee assignments.
+    """
+    __tablename__ = "employee_projects"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "employee_id",
+            "project_id",
+            name="uq_employee_project"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(150),
+        nullable=False
+    )
+
+    responsibilities: Mapped[str | None] = mapped_column(
+        String(2000),
+        nullable=True
+    )
+
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+# [END] MODEL-008

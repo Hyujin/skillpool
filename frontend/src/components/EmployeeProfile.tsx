@@ -6,9 +6,12 @@
  * Revision History:
  *   2026-11-10 | Initial creation | Employee profile card
  *   2026-11-10 | Enhancement | Modern employee profile layout
+ *   2026-11-10 | Enhancement | Add profile picture upload | Eugene  Cortes
  */
 
 import type { Employee } from "../App";
+import AvatarUpload from "./AvatarUpload";
+
 
 interface EmployeeProfileProps {
   employee: Employee;
@@ -16,15 +19,6 @@ interface EmployeeProfileProps {
 
 // [START] PROFILE-001: Display employee information
 function EmployeeProfile({ employee }: EmployeeProfileProps) {
-  // [START] PROFILE-002: Generate employee initials
-  const initials = employee.full_name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((name) => name.charAt(0).toUpperCase())
-    .join("");
-  // [END] PROFILE-002
-
   return (
     <article className="dashboard-panel">
       <div className="profile-section-header">
@@ -36,10 +30,7 @@ function EmployeeProfile({ employee }: EmployeeProfileProps) {
 
       {/* [START] PROFILE-003: Employee identity */}
       <div className="profile-identity">
-        <div className="profile-avatar" aria-hidden="true">
-          {initials}
-        </div>
-
+        <AvatarUpload fullName={employee.full_name} />
         <div className="profile-identity-details">
           <h4>{employee.full_name}</h4>
           <p>{employee.email}</p>

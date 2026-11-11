@@ -9,8 +9,8 @@
  */
 
 import { useEffect, useState, type FormEvent } from "react";
+import { authFetch } from "../api/authFetch";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
 const TOKEN_KEY = "teyvatcore_access_token";
 
 // [START] SKILL-002: Define skills data
@@ -71,33 +71,15 @@ function SkillsOverview() {
     const controller = new AbortController();
 
     async function loadSkills() {
-      const token = sessionStorage.getItem(TOKEN_KEY);
-
-      if (!token) {
-        setError("Please log in to view your skills.");
-        setLoading(false);
-        return;
-      }
-
       try {
-        const headers = {
-          Authorization: `Bearer ${token}`,
-        };
-
         const [mySkillsResponse, catalogResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/skills/me`, {
-            headers,
+          authFetch("/skills/me", {
             signal: controller.signal,
           }),
-          fetch(`${API_BASE_URL}/skills`, {
-            headers,
+          authFetch("/skills", {
             signal: controller.signal,
           }),
         ]);
-
-        if (mySkillsResponse.status === 401 || catalogResponse.status === 401) {
-          throw new Error("Your session has expired. Please log in again.");
-        }
 
         if (!mySkillsResponse.ok || !catalogResponse.ok) {
           throw new Error("Unable to load skills data.");
@@ -130,6 +112,15 @@ function SkillsOverview() {
     return () => controller.abort();
   }, []);
   // [END] SKILL-004
+  // [START] SKILL-016: Auto-dismiss success message
+  useEffect(() => {
+    if (!message) return;
+
+    const timer = setTimeout(() => setMessage(null), 8000);
+
+    return () => clearTimeout(timer);
+  }, [message]);
+  // [END] SKILL-016
 
   // [START] SKILL-005: Register employee skill
   async function handleAddSkill(event: FormEvent<HTMLFormElement>) {
@@ -137,13 +128,6 @@ function SkillsOverview() {
 
     setError(null);
     setMessage(null);
-
-    const token = sessionStorage.getItem(TOKEN_KEY);
-
-    if (!token) {
-      setError("Please log in again.");
-      return;
-    }
 
     const skillId = Number(selectedSkillId);
     const experience = Number(yearsExperience);
@@ -153,18 +137,17 @@ function SkillsOverview() {
       return;
     }
 
-    if (!Number.isFinite(experience) || experience < 0 || experience > 999.9) {
-      setError("Experience must be between 0 and 999.9 years.");
+    if (!Number.isFinite(experience) || experience < 0 || experience > 60) {
+      setError("Experience must be between 0 and 60 years.");
       return;
     }
 
     setSaving(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/skills/me`, {
+      const response = await authFetch("/skills/me", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -175,10 +158,6 @@ function SkillsOverview() {
       });
 
       if (!response.ok) {
-        if (response.status === 401) {
-          throw new Error("Your session has expired. Please log in again.");
-        }
-
         if (response.status === 409) {
           throw new Error("This skill is already registered in your profile.");
         }
@@ -221,13 +200,6 @@ function SkillsOverview() {
 
     if (!editingSkill || saving) return;
 
-    const token = sessionStorage.getItem(TOKEN_KEY);
-
-    if (!token) {
-      setError("Please log in again.");
-      return;
-    }
-
     const experience = Number(editYearsExperience);
 
     if (
@@ -245,20 +217,16 @@ function SkillsOverview() {
     setMessage(null);
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/skills/me/${editingSkill.id}`,
-        {
-          method: "PATCH",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            proficiency: editProficiency,
-            years_experience: experience,
-          }),
+      const response = await authFetch(`/skills/me/${editingSkill.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          proficiency: editProficiency,
+          years_experience: experience,
+        }),
+      });
 
       if (!response.ok) {
         if (response.status === 401) {
@@ -311,15 +279,9 @@ function SkillsOverview() {
     setMessage(null);
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/skills/me/${skillToDelete.id}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
+      const response = await authFetch(`/skills/me/${skillToDelete.id}`, {
+        method: "DELETE",
+      });
 
       if (!response.ok) {
         if (response.status === 401) {
@@ -407,32 +369,26 @@ function SkillsOverview() {
                         {skill.proficiency}
                       </span>
 
-                      <div className="skills-item-actions">
-                        <span className="skills-proficiency">
-                          {skill.proficiency}
-                        </span>
+                      <button
+                        type="button"
+                        className="skills-edit-button"
+                        onClick={() => openEditSkill(skill)}
+                      >
+                        Edit
+                      </button>
 
-                        <button
-                          type="button"
-                          className="skills-edit-button"
-                          onClick={() => openEditSkill(skill)}
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          className="skills-delete-button"
-                          disabled={saving || isDeleting}
-                          onClick={() => {
-                            setError(null);
-                            setMessage(null);
-                            setDeletingSkill(skill);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="skills-delete-button"
+                        disabled={saving || isDeleting}
+                        onClick={() => {
+                          setError(null);
+                          setMessage(null);
+                          setDeletingSkill(skill);
+                        }}
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
 

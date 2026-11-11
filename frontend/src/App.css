@@ -626,3 +626,73 @@
 }
 
 /* [END] SKILL-016 */
+
+/* [START AVATAR-001*/
+
+.avatar-upload {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.avatar-circle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #dbe7fb;
+  color: #1d4ed8;
+  font-family: inherit;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.avatar-circle:disabled {
+  cursor: not-allowed;
+}
+
+.avatar-circle img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.6);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.avatar-circle:hover .avatar-overlay,
+.avatar-circle:focus-visible .avatar-overlay,
+.avatar-overlay-visible {
+  opacity: 1;
+}
+
+.avatar-upload-error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1;
+  width: 220px;
+  margin: 6px 0 0;
+  color: #b91c1c;
+  font-size: 0.8rem;
+}
+/* [END] AVATAR-001 */
