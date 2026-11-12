@@ -71,7 +71,7 @@ class EmployeeSkillCreate(BaseModel):
         "Advanced",
         "Expert",
     ]
-    years_experience: float = Field(ge=0, le=999.9)
+    years_experience: float = Field(ge=0, le=60)
 
 
 # [END] SCHEMA-005
