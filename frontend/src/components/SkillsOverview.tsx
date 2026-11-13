@@ -6,6 +6,8 @@
  *   2026-11-10 | Initial creation | Skills overview placeholder | Eugene Cortes
  *   2026-11-10 | Enhancement | Connect skills panel to FastAPI | Eugene Cortes
  *   2026-11-10 | Enhancement | Add employee skill registration form | Eugene Cortes
+ *   2026-11-11 | Enhancement | Fixed years of experience proper display | Eugene Cortes
+
  */
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -30,7 +32,13 @@ interface CatalogSkill {
 }
 // [END] SKILL-002
 
-function SkillsOverview() {
+// [START] SKILL-020: Support expanded skills view
+interface SkillsOverviewProps {
+  expanded?: boolean;
+}
+
+function SkillsOverview({ expanded = false }: SkillsOverviewProps) {
+  // [END] SKILL-020
   // [START] SKILL-013: Manage Delete Skill confirmation
   const [deletingSkill, setDeletingSkill] = useState<EmployeeSkill | null>(
     null,
@@ -42,6 +50,11 @@ function SkillsOverview() {
   // [START] SKILL-003: Manage employee skills state
   const [skills, setSkills] = useState<EmployeeSkill[]>([]);
   const [catalog, setCatalog] = useState<CatalogSkill[]>([]);
+
+  // [START] SKILL-017: Dashboard skills progressive display
+  const SKILLS_BATCH_SIZE = 3;
+  const [visibleCount, setVisibleCount] = useState(SKILLS_BATCH_SIZE);
+  // [END] SKILL-017
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -62,6 +75,12 @@ function SkillsOverview() {
 
   // Form fields
   const [selectedSkillId, setSelectedSkillId] = useState("");
+
+  // [START] SKILL-023: Technical skill type-ahead state
+  const [skillSearch, setSkillSearch] = useState("");
+  const [showSkillSuggestions, setShowSkillSuggestions] = useState(false);
+  // [END] SKILL-023
+
   const [proficiency, setProficiency] = useState("Beginner");
   const [yearsExperience, setYearsExperience] = useState("0");
   // [END] SKILL-003
@@ -206,9 +225,9 @@ function SkillsOverview() {
       editYearsExperience.trim() === "" ||
       !Number.isFinite(experience) ||
       experience < 0 ||
-      experience > 999.9
+      experience > 60
     ) {
-      setError("Experience must be between 0 and 999.9 years.");
+      setError("Experience must be between 0 and 60 years.");
       return;
     }
 
@@ -320,6 +339,21 @@ function SkillsOverview() {
       ),
   );
 
+  // [START] SKILL-024: Filter skill suggestions
+  const filteredSkills = availableSkills.filter((skill) =>
+    `${skill.name} ${skill.category}`
+      .toLowerCase()
+      .includes(skillSearch.trim().toLowerCase()),
+  );
+  // [END] SKILL-024
+
+  // [START] SKILL-018: Calculate visible skills
+  // [START] SKILL-021: Show all skills in expanded mode
+  const visibleSkills = expanded ? skills : skills.slice(0, visibleCount);
+  // [END] SKILL-021
+  const hasMoreSkills = visibleCount < skills.length;
+  // [END] SKILL-018
+
   return (
     <article className="dashboard-panel">
       <div className="skills-panel-header">
@@ -333,6 +367,9 @@ function SkillsOverview() {
             setError(null);
             setMessage(null);
             setIsAddSkillOpen(true);
+            setSelectedSkillId("");
+            setSkillSearch("");
+            setShowSkillSuggestions(false);
           }}
         >
           + Add Skill
@@ -359,7 +396,7 @@ function SkillsOverview() {
             <p>No skills registered yet.</p>
           ) : (
             <ul className="skills-list">
-              {skills.map((skill) => (
+              {visibleSkills.map((skill) => (
                 <li key={skill.id}>
                   <div className="skills-item-header">
                     <strong>{skill.name}</strong>
@@ -393,13 +430,59 @@ function SkillsOverview() {
                   </div>
 
                   <p>
-                    {skill.category} · {skill.years_experience} years of
+                    {skill.category} · {skill.years_experience}{" "}
+                    {skill.years_experience === 1 ? "year" : "years"} of
                     experience
                   </p>
                 </li>
               ))}
             </ul>
           )}
+          <div className="skills-bottom-actions">
+            {/* Existing Load More / Show Less buttons */}
+            {/* [START] SKILL-019: Load More and Show Less */}
+            {!expanded &&
+              (hasMoreSkills || visibleCount > SKILLS_BATCH_SIZE) && (
+                <div className="skills-pagination-actions">
+                  {hasMoreSkills && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVisibleCount((count) =>
+                          Math.min(count + SKILLS_BATCH_SIZE, skills.length),
+                        )
+                      }
+                    >
+                      Load More
+                    </button>
+                  )}
+
+                  {visibleCount > SKILLS_BATCH_SIZE && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount(SKILLS_BATCH_SIZE)}
+                    >
+                      Show Less
+                    </button>
+                  )}
+                </div>
+              )}
+
+            {/* [START] SKILL-023: Collapse skills list */}
+            {!expanded && visibleCount > SKILLS_BATCH_SIZE && (
+              <button
+                type="button"
+                className="skills-expand-button"
+                onClick={() => setVisibleCount(SKILLS_BATCH_SIZE)}
+              >
+                Collapse
+              </button>
+            )}
+            {/* [END] SKILL-023 */}
+
+            {/* [END] SKILL-019 */}
+            {/* Existing Expand View button */}
+          </div>
 
           {isAddSkillOpen && (
             <div
@@ -438,22 +521,84 @@ function SkillsOverview() {
                   <div className="skills-field">
                     <label htmlFor="skill-select">Technical Skill</label>
 
-                    <select
-                      id="skill-select"
-                      value={selectedSkillId}
-                      onChange={(event) =>
-                        setSelectedSkillId(event.target.value)
-                      }
-                      required
-                    >
-                      <option value="">Select a skill</option>
+                    {/* [START] SKILL-025: Searchable technical skill selection */}
+                    <div className="skills-field">
+                      <div style={{ position: "relative" }}>
+                        <input
+                          id="skill-select"
+                          type="text"
+                          autoComplete="off"
+                          placeholder="Search technical skills..."
+                          value={skillSearch}
+                          onFocus={() => setShowSkillSuggestions(true)}
+                          onChange={(event) => {
+                            setSkillSearch(event.target.value);
+                            setSelectedSkillId("");
+                            setShowSkillSuggestions(true);
+                          }}
+                          onBlur={() => setShowSkillSuggestions(false)}
+                          required
+                        />
 
-                      {availableSkills.map((skill) => (
-                        <option key={skill.id} value={skill.id}>
-                          {skill.name} — {skill.category}
-                        </option>
-                      ))}
-                    </select>
+                        {showSkillSuggestions && (
+                          <div
+                            style={{
+                              position: "absolute",
+                              top: "100%",
+                              left: 0,
+                              right: 0,
+                              zIndex: 20,
+                              maxHeight: "220px",
+                              overflowY: "auto",
+                              background: "var(--surface, #fff)",
+                              color: "#222",
+                              border: "1px solid #ccc",
+                              borderRadius: "8px",
+                              boxShadow: "0 6px 18px rgba(0,0,0,0.12)",
+                            }}
+                          >
+                            {filteredSkills.length > 0 ? (
+                              filteredSkills.map((skill) => (
+                                <button
+                                  key={skill.id}
+                                  type="button"
+                                  onMouseDown={(event) =>
+                                    event.preventDefault()
+                                  }
+                                  onClick={() => {
+                                    setSelectedSkillId(String(skill.id));
+                                    setSkillSearch(skill.name);
+                                    setShowSkillSuggestions(false);
+                                  }}
+                                  style={{
+                                    display: "block",
+                                    width: "100%",
+                                    padding: "10px 12px",
+                                    textAlign: "left",
+                                    border: "none",
+                                    background: "transparent",
+                                    color: "inherit",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <strong>{skill.name}</strong>
+                                  <span
+                                    style={{ marginLeft: "8px", opacity: 0.65 }}
+                                  >
+                                    {skill.category}
+                                  </span>
+                                </button>
+                              ))
+                            ) : (
+                              <div style={{ padding: "12px" }}>
+                                No matching skills found.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {/* [END] SKILL-025 */}
                   </div>
 
                   <div className="skills-field-row">
@@ -481,7 +626,7 @@ function SkillsOverview() {
                         id="skill-experience"
                         type="number"
                         min="0"
-                        max="999.9"
+                        max="60"
                         step="0.1"
                         value={yearsExperience}
                         onChange={(event) =>
@@ -585,7 +730,7 @@ function SkillsOverview() {
                       id="edit-skill-experience"
                       type="number"
                       min="0"
-                      max="999.9"
+                      max="60"
                       step="0.1"
                       value={editYearsExperience}
                       onChange={(event) =>

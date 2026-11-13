@@ -696,3 +696,181 @@
   font-size: 0.8rem;
 }
 /* [END] AVATAR-001 */
+
+
+/* [START] SKILL-020: Skills pagination button styling */
+
+.skills-pagination-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.skills-pagination-actions button {
+  padding: 9px 18px;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.skills-pagination-actions button:hover {
+  background: #eff6ff;
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+}
+
+.skills-pagination-actions button:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.skills-pagination-actions button:last-child:not(:first-child) {
+  border-color: #e2e8f0;
+  color: #64748b;
+}
+
+.skills-pagination-actions button:last-child:not(:first-child):hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+/* [END] SKILL-020 */
+
+
+/* [START] SKILL-CSS-018: Expand View button */
+
+.skills-expand-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.skills-expand-button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.skills-expand-button:hover {
+  background: #1d4ed8;
+}
+
+/* [END] SKILL-CSS-018 */
+
+
+/* [START] SKILL-CSS-019: Full skills page */
+
+.skills-full-page {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.skills-full-page .dashboard-panel {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* [END] SKILL-CSS-019 */
+
+/* [START] SKILL-CSS-020: Align skills action buttons horizontally */
+.skills-pagination-actions,
+.skills-expand-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+
+/* [END] SKILL-CSS-020 */
+
+
+/* [START] SKILL-024: Align skills bottom buttons */
+.skills-bottom-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.skills-bottom-actions .skills-pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.skills-bottom-actions button {
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* [END] SKILL-024 */
+/* [START] AUTH-008: Password visibility toggle styling */
+
+.login-password-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.login-password-wrapper input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 48px;
+}
+
+.login-password-wrapper .login-password-toggle {
+  position: absolute;
+  right: 12px;
+  top:20%;
+  transform: translateY(-50%);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 28px;
+  height: 28px;
+  padding: 0;
+
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.login-password-wrapper .login-password-toggle:hover {
+  background: transparent;
+  color: #2563eb;
+}
+
+.login-password-wrapper .login-password-toggle:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* [END] AUTH-008 */

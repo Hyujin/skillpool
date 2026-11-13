@@ -27,6 +27,17 @@ interface Certification {
 function CertificationsOverview() {
   // [START] CERTUI-002: Manage certifications state
   const [certifications, setCertifications] = useState<Certification[]>([]);
+
+    // [START] CERTUI-015: Certification pagination
+  const CERTIFICATIONS_BATCH_SIZE = 3;
+
+  const [visibleCount, setVisibleCount] = useState(CERTIFICATIONS_BATCH_SIZE);
+
+  const visibleCertifications = certifications.slice(0, visibleCount);
+
+  const hasMoreCertifications = visibleCount < certifications.length;
+  // [END] CERTUI-015
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // [END] CERTUI-002
@@ -358,8 +369,10 @@ function CertificationsOverview() {
           </p>
         </div>
       ) : (
+        <>
+          <ul className="skills-list"></ul>      
         <ul className="skills-list">
-          {certifications.map((certification) => (
+          {visibleCertifications.map((certification) => (
             <li key={certification.id}>
               {/* [START] CERTUI-009: Open Edit Certification modal */}
 
@@ -421,9 +434,57 @@ function CertificationsOverview() {
                   </p>
                 )}
             </li>
+
           ))}
         </ul>
+
+        {/* [START] CERTUI-016: Certification pagination controls */}
+        {certifications.length > CERTIFICATIONS_BATCH_SIZE && (
+          <div className="skills-bottom-actions">
+            <div className="skills-pagination-actions">
+              {hasMoreCertifications ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleCount((count) =>
+                      Math.min(
+                        count + CERTIFICATIONS_BATCH_SIZE,
+                        certifications.length
+                      )
+                    )
+                  }
+                >
+                  Load More
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleCount(CERTIFICATIONS_BATCH_SIZE)
+                  }
+                >
+                  Show Less
+                </button>
+              )}
+            </div>
+
+            {visibleCount > CERTIFICATIONS_BATCH_SIZE && (
+              <button
+                type="button"
+                className="skills-expand-button"
+                onClick={() =>
+                  setVisibleCount(CERTIFICATIONS_BATCH_SIZE)
+                }
+              >
+                Collapse
+              </button>
+            )}
+          </div>
+        )}
+        {/* [END] CERTUI-016 */}
+      </>
       )}
+
 
       {/* [START] CERTUI-007: Add Certification modal */}
       {isAddOpen && (

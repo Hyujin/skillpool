@@ -218,3 +218,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# [START] TEYVATCORE: Project-specific exclusions
+
+# PostgreSQL backups
+/backups/
+
+# Employee-uploaded files
+/backend/uploads/
+
+# Frontend dependencies and build output
+node_modules/
+frontend/dist/
+
+# Local environment files (keep .env.example trackable)
+.env.*
+!.env.example
+
+# [END] TEYVATCORE

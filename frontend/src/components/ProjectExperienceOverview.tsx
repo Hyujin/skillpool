@@ -55,6 +55,18 @@ function ProjectExperienceOverview() {
   const [isDeleting, setIsDeleting] = useState(false);
   // [END] PROJUI-012
 
+  {
+    /* [START] PROJUI-009: Project pagination state */
+  }
+  const PROJECTS_BATCH_SIZE = 2;
+  const [visibleCount, setVisibleCount] = useState(PROJECTS_BATCH_SIZE);
+
+  const visibleProjects = projects.slice(0, visibleCount);
+  const hasMoreProjects = visibleCount < projects.length;
+  {
+    /* [END] PROJUI-009 */
+  }
+
   function resetForm() {
     setName("");
     setClientName("");
@@ -505,7 +517,7 @@ function ProjectExperienceOverview() {
         </div>
       ) : (
         <ul className="skills-list">
-          {projects.map((project) => (
+          {visibleProjects.map((project) => (
             <li key={project.assignment_id}>
               {/* [START] PROJUI-011: Edit employee-created project */}
               <div className="skills-item-header">
@@ -564,6 +576,44 @@ function ProjectExperienceOverview() {
           ))}
         </ul>
       )}
+
+      {/* [START] PROJUI-010: Project pagination controls */}
+      <div className="skills-bottom-actions">
+        <div className="skills-pagination-actions">
+          {hasMoreProjects && (
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((count) =>
+                  Math.min(count + PROJECTS_BATCH_SIZE, projects.length),
+                )
+              }
+            >
+              Load More
+            </button>
+          )}
+
+          {visibleCount > PROJECTS_BATCH_SIZE && !hasMoreProjects && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount(PROJECTS_BATCH_SIZE)}
+            >
+              Show Less
+            </button>
+          )}
+        </div>
+
+        {visibleCount > PROJECTS_BATCH_SIZE && (
+          <button
+            type="button"
+            className="skills-expand-button"
+            onClick={() => setVisibleCount(PROJECTS_BATCH_SIZE)}
+          >
+            Collapse
+          </button>
+        )}
+      </div>
+      {/* [END] PROJUI-010 */}
 
       {/* [START] PROJUI-015: Delete Project confirmation modal */}
       {deletingProject && (
