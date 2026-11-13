@@ -1,56 +1,16 @@
-
 """
 Module: database.py
 Project: TeyvatCore
-Description: PostgreSQL database connection configuration.
-Revision History:
-    2026-11-10 | Initial creation | Configure SQLAlchemy connection | Eugene  Cortes
+Description: Temporary compatibility layer for legacy imports.
 """
 
-import os
-from pathlib import Path
+# [START] DB-COMPAT-001: Re-export database objects
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
-from sqlalchemy.orm import sessionmaker
-
-# [START] DB-001: Load database configuration
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(PROJECT_ROOT / ".env")
-
-DATABASE_URL = URL.create(
-    drivername="postgresql+psycopg",
-    username="portal_user",
-    password=os.environ["POSTGRES_PASSWORD"],
-    host="127.0.0.1",
-    port=5433,
-    database="teyvatcore",
+from app.core.database import (
+    DATABASE_URL,
+    SessionLocal,
+    engine,
+    test_connection,
 )
-# [END] DB-001
 
-# [START] DB-002: Initialize database engine
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-
-SessionLocal = sessionmaker(
-    bind=engine,
-    autoflush=False,
-    expire_on_commit=False,
-)
-# [END] DB-002
-
-# [START] DB-003: Verify database connectivity
-def test_connection():
-    """Verify PostgreSQL connectivity and current database user."""
-    with engine.connect() as connection:
-        result = connection.execute(
-            text("SELECT current_database(), current_user")
-        )
-        return result.one()
-
-
-if __name__ == "__main__":
-    database, user = test_connection()
-    print(f"Connected to database: {database}")
-    print(f"Authenticated as: {user}")
-# [END] DB-003
+# [END] DB-COMPAT-001
