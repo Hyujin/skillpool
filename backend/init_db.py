@@ -1,19 +1,16 @@
-
 """
 Module: init_db.py
 Project: TeyvatCore
-Description: Initialize PostgreSQL database tables.
-Revision History:
-    2026-11-10 | Initial creation | Add database initialization | Eugene  Cortes
+Description: Development-only PostgreSQL table initialization.
 """
 
-from database import engine
-from models import Base, Employee, Skill, EmployeeSkill, EmployeeFile, Certification
+from app.core.database import engine
+from app.shared.models import Base
 
 
 # [START] DB-004: Initialize database schema
 def initialize_database():
-    """Create database tables defined in SQLAlchemy models."""
+    """Create missing database tables during development."""
 
     Base.metadata.create_all(bind=engine)
 

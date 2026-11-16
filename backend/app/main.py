@@ -9,14 +9,27 @@ Description: FastAPI application entry point and router registration.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Existing routers remain in backend/ during migration.
+
 # [START] APP-004: Modular authentication router
 from app.modules.auth.router import router as auth_router
-# [END] APP-004from auth import router as auth_router
-from skills import router as skills_router
-from files import router as files_router
-from certifications import router as certifications_router
-from projects import router as projects_router
+# [END] APP-004
+
+# [START] APP-005: Modular skills router
+from app.modules.skills.router import router as skills_router
+# [END] APP-005
+
+# [START] APP-006: Modular projects router
+from app.modules.projects.router import router as projects_router
+# [END] APP-006
+
+# [START] APP-007: Modular certifications router
+from app.modules.certifications.router import router as certifications_router
+# [END] APP-007
+
+# [START] APP-008: Modular files router
+from app.modules.files.router import router as files_router
+# [END] APP-008
+
 
 app = FastAPI(
     title="TeyvatCore API",

@@ -1,4 +1,4 @@
-
+﻿
 """
 Module: auth.py
 Project: TeyvatCore
@@ -21,8 +21,8 @@ from app.core.database import SessionLocal
 from app.core.security import create_access_token, decode_access_token
 
 # Existing models and schemas remain in backend/ for now.
-from models import Employee
-from schemas import EmployeeCreate, EmployeeResponse, EmployeeLogin, LoginResponse
+from app.shared.models import Employee
+from app.shared.schemas import EmployeeCreate, EmployeeResponse, EmployeeLogin, LoginResponse
 
 # [END] AUTH-IMPORTS-001
 
@@ -171,3 +171,4 @@ def get_my_profile(
     """Return the currently authenticated employee's profile."""
     return current_employee
 # [END] AUTH-006
+
