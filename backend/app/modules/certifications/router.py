@@ -7,9 +7,10 @@ Revision History:
     2026-11-11 | Initial creation | Add certifications CRUD endpoints | Eugene Cortes
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from pydantic import ValidationError
 
 from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Certification, Employee
@@ -75,8 +76,8 @@ def add_my_certification(
     response_model=CertificationResponse,
 )
 def update_my_certification(
-    certification_id: int,
     data: CertificationUpdate,
+    certification_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):
@@ -114,7 +115,21 @@ def update_my_certification(
     }
     updated_values.update(updates)
 
-    validated = CertificationCreate.model_validate(updated_values)
+    try:
+        validated = CertificationCreate.model_validate(updated_values)
+
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "type": error["type"],
+                    "loc": ["body", *error["loc"]],
+                    "msg": error["msg"],
+                }
+                for error in exc.errors()
+            ],
+        ) from exc
 
     for field in updates:
         setattr(certification, field, getattr(validated, field))
@@ -132,7 +147,7 @@ def update_my_certification(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_my_certification(
-    certification_id: int,
+    certification_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):

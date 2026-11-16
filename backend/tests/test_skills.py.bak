@@ -1,0 +1,266 @@
+# [START] DAY6-STEP53B: Skills API tests
+
+import pytest
+from app.shared.models import Skill
+
+
+@pytest.fixture
+def authenticated_client(client):
+    """Register and authenticate an isolated test employee."""
+
+    email = "pytest.skills@example.com"
+    password = "TestPassword123!"
+
+    register_response = client.post(
+        "/auth/register",
+        json={
+            "email": email,
+            "full_name": "Skills Test Employee",
+            "password": password,
+        },
+    )
+    assert register_response.status_code == 201, register_response.text
+
+    login_response = client.post(
+        "/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert login_response.status_code == 200, login_response.text
+
+    token = login_response.json()["access_token"]
+
+    return client, {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def catalog_skill(db_session):
+    """Create a temporary catalog skill."""
+
+    skill = Skill(
+        name="Pytest Skill",
+        category="Testing",
+    )
+
+    db_session.add(skill)
+    db_session.commit()
+    db_session.refresh(skill)
+
+    return skill
+
+
+# [START] SKILLS-TEST-001
+def test_get_skills_catalog(authenticated_client, catalog_skill):
+    client, headers = authenticated_client
+
+    response = client.get("/skills", headers=headers)
+
+    assert response.status_code == 200
+    assert any(
+        item["id"] == catalog_skill.id
+        for item in response.json()
+    )
+# [END] SKILLS-TEST-001
+
+
+# [START] SKILLS-TEST-002
+def test_get_empty_employee_skills(authenticated_client):
+    client, headers = authenticated_client
+
+    response = client.get("/skills/me", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == []
+# [END] SKILLS-TEST-002
+
+
+# [START] SKILLS-TEST-003
+def test_add_employee_skill(authenticated_client, catalog_skill):
+    client, headers = authenticated_client
+
+    response = client.post(
+        "/skills/me",
+        headers=headers,
+        json={
+            "skill_id": catalog_skill.id,
+            "proficiency": "Intermediate",
+            "years_experience": 2.5,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    data = response.json()
+
+    assert data["skill_id"] == catalog_skill.id
+    assert data["proficiency"] == "Intermediate"
+    assert data["years_experience"] == 2.5
+# [END] SKILLS-TEST-003
+
+
+# [START] SKILLS-TEST-004
+def test_reject_duplicate_employee_skill(
+    authenticated_client,
+    catalog_skill,
+):
+    client, headers = authenticated_client
+
+    payload = {
+        "skill_id": catalog_skill.id,
+        "proficiency": "Beginner",
+        "years_experience": 1,
+    }
+
+    first = client.post("/skills/me", headers=headers, json=payload)
+    second = client.post("/skills/me", headers=headers, json=payload)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 409, second.text
+# [END] SKILLS-TEST-004
+
+
+# [START] SKILLS-TEST-005
+def test_update_employee_skill(authenticated_client, catalog_skill):
+    client, headers = authenticated_client
+
+    created = client.post(
+        "/skills/me",
+        headers=headers,
+        json={
+            "skill_id": catalog_skill.id,
+            "proficiency": "Beginner",
+            "years_experience": 1,
+        },
+    )
+
+    assert created.status_code == 201, created.text
+
+    employee_skill_id = created.json()["id"]
+
+    response = client.patch(
+        f"/skills/me/{employee_skill_id}",
+        headers=headers,
+        json={
+            "proficiency": "Advanced",
+            "years_experience": 4,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["proficiency"] == "Advanced"
+    assert response.json()["years_experience"] == 4
+# [END] SKILLS-TEST-005
+
+
+# [START] SKILLS-TEST-006
+def test_delete_employee_skill(authenticated_client, catalog_skill):
+    client, headers = authenticated_client
+
+    created = client.post(
+        "/skills/me",
+        headers=headers,
+        json={
+            "skill_id": catalog_skill.id,
+            "proficiency": "Beginner",
+            "years_experience": 1,
+        },
+    )
+
+    assert created.status_code == 201, created.text
+
+    employee_skill_id = created.json()["id"]
+
+    deleted = client.delete(
+        f"/skills/me/{employee_skill_id}",
+        headers=headers,
+    )
+
+    assert deleted.status_code == 204, deleted.text
+
+    remaining = client.get("/skills/me", headers=headers)
+
+    assert remaining.status_code == 200
+    assert remaining.json() == []
+# [END] SKILLS-TEST-006
+
+# [START] DAY6-STEP55: Cross-employee authorization
+
+def test_prevent_cross_employee_skill_access(client, catalog_skill):
+    """Employee B must not modify Employee A's skills."""
+
+    def register_and_login(email):
+        password = "TestPassword123!"
+
+        registered = client.post(
+            "/auth/register",
+            json={
+                "email": email,
+                "full_name": "Authorization Test Employee",
+                "password": password,
+            },
+        )
+        assert registered.status_code == 201, registered.text
+
+        logged_in = client.post(
+            "/auth/login",
+            json={"email": email, "password": password},
+        )
+        assert logged_in.status_code == 200, logged_in.text
+
+        token = logged_in.json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    employee_a = register_and_login("pytest.employee.a@example.com")
+    employee_b = register_and_login("pytest.employee.b@example.com")
+
+    # Employee A creates a skill.
+    created = client.post(
+        "/skills/me",
+        headers=employee_a,
+        json={
+            "skill_id": catalog_skill.id,
+            "proficiency": "Beginner",
+            "years_experience": 1,
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    employee_skill_id = created.json()["id"]
+
+    # Employee B must not see Employee A's skills.
+    employee_b_skills = client.get(
+        "/skills/me",
+        headers=employee_b,
+    )
+
+    assert employee_b_skills.status_code == 200
+    assert employee_b_skills.json() == []
+
+    # Employee B attempts to update Employee A's record.
+    unauthorized_update = client.patch(
+        f"/skills/me/{employee_skill_id}",
+        headers=employee_b,
+        json={"proficiency": "Expert"},
+    )
+
+    assert unauthorized_update.status_code == 404
+
+    # Employee B attempts to delete Employee A's record.
+    unauthorized_delete = client.delete(
+        f"/skills/me/{employee_skill_id}",
+        headers=employee_b,
+    )
+
+    assert unauthorized_delete.status_code == 404
+
+    # Employee A's skill must remain unchanged.
+    employee_a_skills = client.get(
+        "/skills/me",
+        headers=employee_a,
+    )
+
+    assert employee_a_skills.status_code == 200
+    assert len(employee_a_skills.json()) == 1
+    assert employee_a_skills.json()[0]["id"] == employee_skill_id
+    assert employee_a_skills.json()[0]["proficiency"] == "Beginner"
+
+# [END] DAY6-STEP55

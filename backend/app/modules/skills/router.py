@@ -11,6 +11,7 @@ Revision History:
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from fastapi import Path
 
 from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Employee, EmployeeSkill, Skill
@@ -137,8 +138,8 @@ def add_my_skill(
     response_model=EmployeeSkillResponse,
 )
 def update_my_skill(
-    employee_skill_id: int,
     data: EmployeeSkillUpdate,
+    employee_skill_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):
@@ -194,7 +195,7 @@ def update_my_skill(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_my_skill(
-    employee_skill_id: int,
+    employee_skill_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):

@@ -105,7 +105,7 @@ class EmployeeSkillUpdate(BaseModel):
     years_experience: float | None = Field(
         default=None,
         ge=0,
-        le=999.9,
+        le=60,
     )
 # [END] SCHEMA-007
 

@@ -9,17 +9,34 @@ Revision History:
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+# [START] FILES-PATH-IMPORTS
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Path as PathParam,
+    UploadFile,
+    status,
+)
+# [END] FILES-PATH-IMPORTS
+
+import logging
+
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from pathlib import Path
 
-from app.modules.auth.router import get_current_employee
-from app.core.database import SessionLocal
+from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Employee, EmployeeFile
 
 router = APIRouter(prefix="/employees/me/files", tags=["files"])
+
+logger = logging.getLogger(__name__)
 
 UPLOAD_DIR = Path(__file__).resolve().parent / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
@@ -30,7 +47,9 @@ ALLOWED = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
+    "application/pdf": ".pdf",
 }
+
 SIGNATURES = {
     "image/jpeg": b"\xff\xd8\xff",
     "image/png": b"\x89PNG\r\n\x1a\n",
@@ -38,26 +57,26 @@ SIGNATURES = {
 }
 KINDS = {"avatar", "resume", "certificate", "other"}
 
+# [START] FILES-CONTENT-TYPE-DETECTION
+
 def detect_content_type(data: bytes) -> str | None:
     """Identify the file type from its first bytes, not its name."""
+
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
+
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
+
     if data.startswith(b"%PDF-"):
         return "application/pdf"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+
     return None
 
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
+# [END] FILES-CONTENT-TYPE-DETECTION
 
 class EmployeeFileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -89,15 +108,19 @@ def upload_file(
     if not data:
         raise HTTPException(400, "File is empty.")
 
-    # Trust the file's contents, not the browser's claimed type
-    content_type = next(
-        (ct for ct, sig in SIGNATURES.items() if data.startswith(sig)), None
-    )
-    if content_type is None:
-        raise HTTPException(415, "Only JPEG, PNG files are allowed.")
+    content_type = detect_content_type(data)
+
+    if content_type not in ALLOWED:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type.",
+        )
 
     if kind == "avatar" and not content_type.startswith("image/"):
-        raise HTTPException(400, "A profile picture must be an image.")
+        raise HTTPException(
+            status_code=400,
+            detail="A profile picture must be an image.",
+        )
 
     storage_key = f"{uuid.uuid4().hex}{ALLOWED[content_type]}"
     path = UPLOAD_DIR / storage_key
@@ -133,7 +156,13 @@ def upload_file(
         raise
 
     if old_path:
-        old_path.unlink(missing_ok=True)
+        try:
+            old_path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception(
+                "Failed to remove previous avatar file: %s",
+                old_path.name,
+            )
 
     return record
 
@@ -164,7 +193,7 @@ def _get_owned_file(db: Session, file_id: int, employee: Employee) -> EmployeeFi
 
 @router.get("/{file_id}")
 def download_file(
-    file_id: int,
+    file_id: int = PathParam(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     employee: Employee = Depends(get_current_employee),
 ):
@@ -179,7 +208,7 @@ def download_file(
 
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_file(
-    file_id: int,
+    file_id: int = PathParam(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     employee: Employee = Depends(get_current_employee),
 ):

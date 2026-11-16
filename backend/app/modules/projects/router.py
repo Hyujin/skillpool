@@ -7,7 +7,7 @@ Revision History:
     2026-11-11 | Initial creation | Add project experience retrieval
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Path
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
@@ -126,8 +126,8 @@ def create_my_project(
 # [START] PROJ-004: Update employee-created project experience
 @router.patch("/me/{project_id}")
 def update_my_project(
-    project_id: int,
-    payload: ProjectUpdate,
+payload: ProjectUpdate,
+    project_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):
@@ -246,7 +246,7 @@ def update_my_project(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_my_project(
-    project_id: int,
+    project_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
     current_employee: Employee = Depends(get_current_employee),
 ):
