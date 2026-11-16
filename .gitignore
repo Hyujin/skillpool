@@ -235,4 +235,13 @@ frontend/dist/
 .env.*
 !.env.example
 
+# [START] LOCAL-PROJECT-DOCUMENTS
+
+# Keep private project documentation and SQL scripts local
+*.sql
+TEYVATCORE_CONTEXT.md
+TeyvatCore_PM_Requirements.md
+
+# [END] LOCAL-PROJECT-DOCUMENTS
+
 # [END] TEYVATCORE
