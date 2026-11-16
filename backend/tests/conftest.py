@@ -21,7 +21,7 @@ TEST_DATABASE_URL = URL.create(
     username="portal_user",
     password=os.environ["POSTGRES_PASSWORD"],
     host="127.0.0.1",
-    port=5433,
+    port=int(os.environ.get("TEST_POSTGRES_PORT", "5433")),
     database="teyvatcore_test",
 )
 

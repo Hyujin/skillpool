@@ -230,6 +230,8 @@ __marimo__/
 # Frontend dependencies and build output
 node_modules/
 frontend/dist/
+/frontend/test-results/
+/backend/test-results/
 
 # Local environment files (keep .env.example trackable)
 .env.*
@@ -239,6 +241,7 @@ frontend/dist/
 
 # Keep private project documentation and SQL scripts local
 *.sql
+!/backend/migrations/001_project_version.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md
 

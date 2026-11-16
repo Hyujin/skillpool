@@ -59,6 +59,7 @@ def test_application_tables_exist(test_database):
         "certifications",
         "projects",
         "employee_projects",
+        "manager_project_briefs",
     }
 
     actual_tables = set(inspector.get_table_names())

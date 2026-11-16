@@ -18,10 +18,14 @@ import {
   useNavigate,
 } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
+import ManagerDashboard from "./pages/ManagerDashboard";
 import "./App.css";
 
 const API_BASE_URL = "http://127.0.0.1:8000";
 const TOKEN_KEY = "teyvatcore_access_token";
+
+const canManage = (employee: Employee) => ["manager", "admin"].includes(employee.role.toLowerCase());
+const homePath = (employee: Employee) => canManage(employee) ? "/manager" : "/dashboard";
 
 // [START] AUTH-001: Define authentication types
 export interface Employee {
@@ -133,7 +137,7 @@ function Portal() {
       setEmployee(data.employee);
       setPassword("");
 
-      navigate("/dashboard", { replace: true });
+      navigate(homePath(data.employee), { replace: true });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "An unexpected error occurred.",
@@ -258,10 +262,13 @@ function Portal() {
 
   return (
     <Routes>
+      <Route path="/manager" element={employee ? (
+        canManage(employee) ? <ManagerDashboard employee={employee} onLogout={handleLogout} /> : <Navigate to="/dashboard" replace />
+      ) : <Navigate to="/login" replace />} />
       <Route
         path="/login"
         element={
-          employee ? <Navigate to="/dashboard" replace /> : renderLogin()
+          employee ? <Navigate to={homePath(employee)} replace /> : renderLogin()
         }
       />
 
@@ -278,7 +285,7 @@ function Portal() {
 
       <Route
         path="*"
-        element={<Navigate to={employee ? "/dashboard" : "/login"} replace />}
+        element={<Navigate to={employee ? homePath(employee) : "/login"} replace />}
       />
     </Routes>
   );

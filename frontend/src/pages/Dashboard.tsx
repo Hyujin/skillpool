@@ -7,6 +7,7 @@
  */
 
 import type { Employee } from "../App";
+import { Link } from "react-router-dom";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
 import CertificationsOverview from "../components/CertificationsOverview";
@@ -24,6 +25,7 @@ function Dashboard({ employee, onLogout }: DashboardProps) {
     <main className="dashboard-page">
       <header className="dashboard-header">
         <h1>TeyvatCore</h1>
+        {["manager", "admin"].includes(employee.role.toLowerCase()) && <Link to="/manager">Manager workspace</Link>}
         <button type="button" onClick={onLogout}>
           Sign Out
         </button>

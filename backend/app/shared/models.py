@@ -18,6 +18,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     Numeric,
     String,
     UniqueConstraint,
@@ -292,10 +293,15 @@ class Project(Base):
             "source IN ('employee', 'manager')",
             name="ck_project_source"
         ),
+        CheckConstraint("version >= 1", name="ck_project_version_positive"),
     )
 
     id: Mapped[int] = mapped_column(
         Integer, primary_key=True
+    )
+
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
     )
 
     name: Mapped[str] = mapped_column(
@@ -387,3 +393,14 @@ class EmployeeProject(Base):
     )
 
 # [END] MODEL-008
+
+
+class ManagerProjectBrief(Base):
+    """Manager planning details kept separate from employee project history."""
+
+    __tablename__ = "manager_project_briefs"
+
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    details: Mapped[dict] = mapped_column(JSON, nullable=False)

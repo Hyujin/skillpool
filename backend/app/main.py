@@ -28,6 +28,7 @@ from app.modules.certifications.router import router as certifications_router
 
 # [START] APP-008: Modular files router
 from app.modules.files.router import router as files_router
+from app.modules.manager.router import router as manager_router
 # [END] APP-008
 
 
@@ -47,6 +48,7 @@ app.include_router(skills_router)
 app.include_router(files_router)
 app.include_router(certifications_router)
 app.include_router(projects_router)
+app.include_router(manager_router)
 
 # [END] APP-002
 
@@ -60,7 +62,7 @@ app.add_middleware(
         "http://127.0.0.1:5173",
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
