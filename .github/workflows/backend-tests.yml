@@ -54,7 +54,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Run backend tests
-        run: python -m pytest -q
+      - name: Run backend tests (Employee and Manager)
+        run: python -m pytest -q --junitxml=test-results/backend.xml
+
+      - name: Upload backend test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: backend/test-results/*.xml
+          if-no-files-found: warn
 
 # [END] TEYVATCORE-BACKEND-CI

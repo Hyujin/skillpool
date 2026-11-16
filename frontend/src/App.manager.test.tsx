@@ -1,0 +1,68 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+
+// Keep these tests focused on real authentication and route selection.
+// The Manager dashboard's interactions are tested separately against its API boundary.
+vi.mock("./pages/Dashboard", () => ({ default: () => <h1>Employee dashboard</h1> }));
+vi.mock("./pages/ManagerDashboard", () => ({ default: () => <h1>Manager dashboard</h1> }));
+
+const employee = { id: 1, full_name: "Test Manager", email: "manager@example.com", role: "manager", is_active: true };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/manager");
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("Manager authentication and routing", () => {
+  it("redirects visitors without a session to login", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/login");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["manager", "MANAGER", "admin", "ADMIN"])("restores a %s session into the Manager workspace", async role => {
+    sessionStorage.setItem("teyvatcore_access_token", "test-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role })));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Manager dashboard" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/manager");
+  });
+
+  it("redirects an employee away from a direct Manager URL", async () => {
+    sessionStorage.setItem("teyvatcore_access_token", "employee-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "employee" })));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Employee dashboard" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/dashboard");
+    expect(screen.queryByRole("heading", { name: "Manager dashboard" })).not.toBeInTheDocument();
+  });
+
+  it("clears a rejected session and returns to login", async () => {
+    sessionStorage.setItem("teyvatcore_access_token", "expired-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ detail: "Expired token" }, 401)));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("teyvatcore_access_token")).toBeNull();
+  });
+
+  it.each(["manager", "employee"])("sends a newly authenticated %s to the correct dashboard", async role => {
+    window.history.replaceState({}, "", "/login");
+    const fetch = vi.fn().mockResolvedValue(json({ employee: { ...employee, role }, access_token: "new-session", token_type: "bearer", message: "Login successful" }));
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByLabelText("Work Email"), employee.email);
+    await user.type(screen.getByLabelText("Password", { exact: true }), "ExamplePassword123!");
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
+    await waitFor(() => expect(window.location.pathname).toBe(role === "manager" ? "/manager" : "/dashboard"));
+    expect(sessionStorage.getItem("teyvatcore_access_token")).toBe("new-session");
+    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/auth/login", expect.objectContaining({ method: "POST" }));
+  });
+});

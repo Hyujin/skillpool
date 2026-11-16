@@ -1,0 +1,102 @@
+# Automated tests
+
+## Backend: Employee and Manager APIs
+
+From `backend`, use the configured Python environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest tests/test_manager.py -q
+```
+
+The shared fixtures require PostgreSQL on `127.0.0.1:5433`, database
+`teyvatcore_test`, and the existing environment settings (`POSTGRES_PASSWORD`,
+`JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`). They create
+missing tables in the test database and roll back each test's data. File tests
+use temporary upload storage. Do not point tests at the development database.
+
+For the version migration and independent-process tests, use a new disposable
+PostgreSQL 17 server on a separate port, with a `teyvatcore_test` database. Set
+`TEST_POSTGRES_PORT` to that port and `POSTGRES_PASSWORD` to its test password.
+The default port remains 5433 for existing CI configuration. Existing test
+databases also need the version migration; prefer a fresh disposable instance
+when validating this change rather than modifying an existing local database.
+
+Opt in to the migration and independent-process tests with
+`TEST_DISPOSABLE_POSTGRES=1`. They refuse the normal ports 5432/5433 and require
+loopback access. These tests commit uniquely named records and create a unique
+`teyvatcore_migration_<random>` database on that disposable server. They never
+drop or reset a database. Reclaim their data by stopping the disposable container.
+
+Example, from `backend` after provisioning a fresh disposable server on 55439:
+
+```powershell
+$env:TEST_POSTGRES_PORT = '55439'
+$env:POSTGRES_PASSWORD = '<disposable-server-password>'
+$env:TEST_DISPOSABLE_POSTGRES = '1'
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+`test_manager_concurrency.py` tests the actual SQL migration against the prior
+schema and uses two independent API worker processes/connections to race a
+versioned update. Exactly one request must succeed; the other must return 409.
+These two tests are skipped without the explicit disposable-server opt-in.
+
+`backend/tests/test_manager.py` covers:
+
+- Unauthenticated/invalid-token access, employee and HR denial, inactive accounts,
+  supported manager/admin role spelling, and retained employee self-service access.
+- Owned-project listing, creation, replacement, and isolation from other managers,
+  admins, and employee-created project history.
+- Project dates, required text, field lengths, status, work arrangement/location,
+  catalog skill IDs and duplicates, priorities, proficiency, role seniority,
+  headcount, and milestone dates/importance.
+- Invalid updates preserving the saved brief, commit failures rolling back both
+  project and brief changes, and no automatic staffing assignment on creation.
+- Missing/invalid project identifiers, listing order, minimal draft defaults,
+  same-day milestones, and CORS support for authenticated PUT requests.
+
+## Frontend: Manager workflows and role routing
+
+From `frontend`:
+
+```powershell
+npm ci
+npm test
+npm run test:watch
+npm run test:ci
+npm run lint
+npm run build
+```
+
+Vitest and React Testing Library run against jsdom. Manager component tests mock
+the API boundary; route tests mock dashboard content while exercising the actual
+login/session and route-selection logic. These tests do not need a running API,
+a database, or demo account credentials.
+
+- `src/pages/ManagerDashboard.test.tsx`: loading, summaries, empty states, search
+  and status filters, full project creation, editing/removing requirements,
+  cancellation, validation errors and retry, initial-load recovery, disabled
+  controls during save, required-field validation, and sign-out.
+  It also covers update versions, conflict draft preservation, confirmed reload,
+  failed reloads, no automatic retries, and late save/reload responses.
+- `src/App.manager.test.tsx`: Manager route access, restored manager/admin
+  sessions, employee redirection, expired-session cleanup, and login routing for
+  both employees and managers.
+
+These are component/integration tests, not full browser end-to-end tests.
+Browser layout, real HTTP integration, and production deployment are not covered.
+
+## GitHub Actions
+
+Both workflows run on pushes and pull requests targeting `main`:
+
+- `.github/workflows/backend-tests.yml` starts PostgreSQL 17 and runs the entire
+  pytest suite, including Employee and Manager tests discovered by filename.
+- `.github/workflows/frontend-tests.yml` installs the locked dependencies, runs
+  ESLint, frontend tests, and the TypeScript/production build.
+
+Both upload JUnit XML reports as `backend-test-results` or
+`frontend-test-results` artifacts even when tests fail. Reports are ignored by
+Git. New backend `test_*.py` files and frontend `src/**/*.test.ts(x)` files are
+discovered automatically; no per-module CI command is needed.
