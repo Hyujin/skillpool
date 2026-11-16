@@ -143,7 +143,11 @@ def upload_file(
         record = EmployeeFile(
             employee_id=employee.id,
             kind=kind,
-            original_filename=Path(file.filename or "upload").name[:255],
+            original_filename=(
+                (file.filename or "upload")
+                .replace("\\", "/")
+                .rsplit("/", 1)[-1][:255]
+            ),
             storage_key=storage_key,
             content_type=content_type,
             size_bytes=len(data),
