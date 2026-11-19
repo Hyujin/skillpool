@@ -1,6 +1,6 @@
-# [START] TEYVATCORE-BACKEND-CI
+# [START] SKILLPOOL-BACKEND-CI
 
-name: TeyvatCore Backend Tests
+name: SkillPool Backend Tests
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
 
     env:
       POSTGRES_PASSWORD: ci_test_password
-      JWT_SECRET_KEY: teyvatcore_ci_only_secret_key_not_for_production
+      JWT_SECRET_KEY: skillpool_ci_only_secret_key_not_for_production
       JWT_ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: "30"
 
@@ -65,4 +65,4 @@ jobs:
           path: backend/test-results/*.xml
           if-no-files-found: warn
 
-# [END] TEYVATCORE-BACKEND-CI
+# [END] SKILLPOOL-BACKEND-CI

@@ -1,6 +1,6 @@
 ﻿"""
 Module: files.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Upload, list, download, and delete employee profile files.
 Revision History:
     2026-11-10 | Initial creation | Configure SQLAlchemy connection | Eugene  Cortes

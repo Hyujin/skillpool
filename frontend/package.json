@@ -1,5 +1,5 @@
 {
-  "name": "frontend",
+  "name": "skillpool",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:ci": "vitest run --reporter=default --reporter=junit --outputFile=test-results/frontend.xml",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "screenshots": "node scripts/screenshots/capture.mjs",
+    "screenshots:check": "node --test scripts/screenshots/safety.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -31,6 +33,7 @@
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
     "jsdom": "^29.1.1",
+    "playwright": "^1.65.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.1",
     "vite": "^8.3.6",

@@ -1,7 +1,7 @@
 
 """
 Module: schemas.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Request and response validation schemas.
 Revision History:
     2026-11-10 | Initial creation | Add employee registration schemas   | Eugene  Cortes

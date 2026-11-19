@@ -1,3 +1,4 @@
+# SkillPool: legacy Compose resource identities retained to preserve the existing database volume.
 
 name: teyvatcore
 

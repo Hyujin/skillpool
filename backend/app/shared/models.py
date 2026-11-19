@@ -1,7 +1,7 @@
 
 """
 Module: models.py
-Project: TeyvatCore
+Project: SkillPool
 Description: SQLAlchemy database models.
 Revision History:
     2026-11-10 | Initial creation | Define employee model | Eugene  Cortes
@@ -21,6 +21,7 @@ from sqlalchemy import (
     JSON,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -37,7 +38,7 @@ class Base(DeclarativeBase):
 
 # [START] MODEL-002: Define employee table
 class Employee(Base):
-    """Represent an employee authorized to access TeyvatCore."""
+    """Represent an employee authorized to access SkillPool."""
 
     __tablename__ = "employees"
 
@@ -288,6 +289,11 @@ class Project(Base):
     """
     __tablename__ = "projects"
 
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"))
+    office_location_id: Mapped[int | None] = mapped_column(ForeignKey("office_locations.id"))
+    work_arrangement: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'INCOMING'"))
+
     __table_args__ = (
         CheckConstraint(
             "source IN ('employee', 'manager')",
@@ -404,3 +410,57 @@ class ManagerProjectBrief(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
     )
     details: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class OfficeLocation(Base):
+    __tablename__ = "office_locations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    city: Mapped[str] = mapped_column(String(100))
+    address_line: Mapped[str | None] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class ProjectSkillRequirement(Base):
+    __tablename__ = "project_skill_requirements"
+    __table_args__ = (
+        UniqueConstraint("project_id", "skill_id"),
+        CheckConstraint("priority IN ('MANDATORY', 'REQUIRED', 'PREFERRED')"),
+        CheckConstraint("min_years_experience >= 0"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id"))
+    priority: Mapped[str] = mapped_column(String(20), server_default=text("'REQUIRED'"))
+    min_proficiency: Mapped[str | None] = mapped_column(String(30))
+    min_years_experience: Mapped[float | None] = mapped_column(Numeric(5, 1))
+
+
+class ProjectStaffingRequirement(Base):
+    __tablename__ = "project_staffing_requirements"
+    __table_args__ = (CheckConstraint("headcount > 0"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    role_name: Mapped[str] = mapped_column(String(150))
+    seniority: Mapped[str | None] = mapped_column(String(30))
+    headcount: Mapped[int] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class ProjectCriticalPeriod(Base):
+    __tablename__ = "project_critical_periods"
+    __table_args__ = (
+        CheckConstraint("end_date >= start_date"),
+        CheckConstraint("importance IN ('NORMAL', 'IMPORTANT', 'CRITICAL')"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(150))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    importance: Mapped[str] = mapped_column(String(20), server_default=text("'NORMAL'"))

@@ -1,7 +1,7 @@
 
 /**
  * Module: EmployeeProfile.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Displays authenticated employee profile information.
  * Revision History:
  *   2026-11-10 | Initial creation | Employee profile card

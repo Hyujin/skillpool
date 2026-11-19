@@ -1,6 +1,7 @@
+import { APP_NAME } from "../appIdentity";
 /**
  * Module: Dashboard.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Employee skills dashboard.
  * Revision History:
  *   2026-11-10 | Initial creation | Employee dashboard | Eugene  Cortes
@@ -24,7 +25,7 @@ function Dashboard({ employee, onLogout }: DashboardProps) {
   return (
     <main className="dashboard-page">
       <header className="dashboard-header">
-        <h1>TeyvatCore</h1>
+        <h1>{APP_NAME}</h1>
         {["manager", "admin"].includes(employee.role.toLowerCase()) && <Link to="/manager">Manager workspace</Link>}
         <button type="button" onClick={onLogout}>
           Sign Out

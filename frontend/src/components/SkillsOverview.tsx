@@ -1,6 +1,6 @@
 /**
  * Module: SkillsOverview.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Display and register authenticated employee skills.
  * Revision History:
  *   2026-11-10 | Initial creation | Skills overview placeholder | Eugene Cortes
@@ -13,7 +13,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authFetch } from "../api/authFetch";
 
-const TOKEN_KEY = "teyvatcore_access_token";
+import { getAccessToken } from "../appIdentity";
 
 // [START] SKILL-002: Define skills data
 interface EmployeeSkill {
@@ -284,7 +284,7 @@ function SkillsOverview({ expanded = false }: SkillsOverviewProps) {
   async function handleDeleteSkill() {
     if (!deletingSkill || isDeleting || saving) return;
 
-    const token = sessionStorage.getItem(TOKEN_KEY);
+    const token = getAccessToken();
 
     if (!token) {
       setError("Please log in again.");

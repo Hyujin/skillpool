@@ -4,8 +4,8 @@ import pytest
 
 
 TEST_EMPLOYEE = {
-    "email": "pytest.auth@teyvatcore.com",
-    "full_name": "TeyvatCore Test Employee",
+    "email": "pytest.auth@skillpool.example.com",
+    "full_name": "SkillPool Test Employee",
     "password": "TestPassword123!",
 }
 

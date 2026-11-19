@@ -1,15 +1,24 @@
 """Owner-scoped project planning for manager accounts."""
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Employee, ManagerProjectBrief, Project, Skill
+from app.modules.manager.service import persist
+from app.modules.manager.recommendations import recommend
+from app.modules.manager.recommendation_schemas import RecommendationRequest, RecommendationResponse
+from app.modules.manager.analyst_schemas import AnalysisRequest, AnalysisResponse
+from app.modules.manager.analyst import analysis_owner, get_analysis_session_factory, analyze
+from app.modules.manager.conversation import ApplyRequest, ApplyResponse, TurnRequest, TurnResponse, apply_refinement, turn
+from app.modules.auth.router import bearer_scheme
+from fastapi.security import HTTPAuthorizationCredentials
 
 router = APIRouter(prefix="/manager", tags=["Manager"])
 
@@ -30,10 +39,44 @@ class SkillRequirement(InputModel):
     proficiency: Literal["Beginner", "Intermediate", "Advanced", "Expert"] = "Intermediate"
 
 
+class RoleSkillRequirement(SkillRequirement):
+    minimum_years: float | None = Field(default=None, ge=0, le=60)
+
+
+class PlanningBudget(InputModel):
+    amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    unit: Literal["monthly", "total"] = "total"
+    currency: Literal["PHP"] = "PHP"
+
+
+class PlanningGrades(InputModel):
+    minimum: int | None = Field(default=None, strict=True, ge=8, le=15)
+    maximum: int | None = Field(default=None, strict=True, ge=8, le=15)
+    preferred: int | None = Field(default=None, strict=True, ge=8, le=15)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> Self:
+        lower, upper = self.minimum or 8, self.maximum or 15
+        if lower > upper:
+            raise ValueError("Minimum salary grade must be at or below the maximum")
+        if self.preferred is not None and not lower <= self.preferred <= upper:
+            raise ValueError("Preferred salary grade must be within the selected range")
+        return self
+
+
 class StaffingRequirement(InputModel):
     role: str = Field(min_length=1, max_length=150)
     seniority: Literal["Junior", "Mid-level", "Senior", "Lead", "Any"] = "Any"
     headcount: int = Field(ge=1, le=1000)
+    skills: list[RoleSkillRequirement] | None = Field(default=None, max_length=100, exclude_if=lambda skills: skills is None)
+    salary_grades: PlanningGrades | None = Field(default=None, exclude_if=lambda value: value is None)
+    budget: PlanningBudget | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def validate_skills(self) -> Self:
+        if self.skills is not None and len({skill.skill_id for skill in self.skills}) != len(self.skills):
+            raise ValueError("Each skill may appear only once per staffing role")
+        return self
 
 
 class CriticalPeriod(InputModel):
@@ -55,6 +98,7 @@ class ManagerProjectInput(InputModel):
     skills: list[SkillRequirement] = Field(default_factory=list, max_length=100)
     staffing: list[StaffingRequirement] = Field(default_factory=list, max_length=50)
     critical_periods: list[CriticalPeriod] = Field(default_factory=list, max_length=50)
+    budget: PlanningBudget | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_brief(self) -> Self:
@@ -96,6 +140,7 @@ def serialize(project: Project, brief: ManagerProjectBrief) -> dict:
 
 def validate_skills(payload: ManagerProjectInput, db: Session) -> None:
     requested = {item.skill_id for item in payload.skills}
+    requested.update(item.skill_id for role in payload.staffing for item in (role.skills or []))
     if requested:
         found = set(db.scalars(select(Skill.id).where(Skill.id.in_(requested))).all())
         if requested != found:
@@ -106,12 +151,6 @@ def brief_details(payload: ManagerProjectInput) -> dict:
     return payload.model_dump(mode="json", exclude={
         "name", "client_name", "description", "start_date", "end_date", "version"
     })
-
-
-def apply_brief(project: Project, brief: ManagerProjectBrief, payload: ManagerProjectInput):
-    for field in ("name", "client_name", "description", "start_date", "end_date"):
-        setattr(project, field, getattr(payload, field))
-    brief.details = brief_details(payload)
 
 
 @router.get("/projects", response_model=list[ManagerProjectResponse])
@@ -128,72 +167,42 @@ def list_projects(db: Session = Depends(get_db), manager: Employee = Depends(req
 @router.post("/projects", response_model=ManagerProjectResponse, status_code=status.HTTP_201_CREATED)
 def create_project(payload: ManagerProjectInput, db: Session = Depends(get_db),
                    manager: Employee = Depends(require_manager)):
-    validate_skills(payload, db)
-    project = Project(source="manager", created_by=manager.id)
-    brief = ManagerProjectBrief()
-    apply_brief(project, brief, payload)
-    try:
-        db.add(project)
-        db.flush()
-        brief.project_id = project.id
-        db.add(brief)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return serialize(project, brief)
+    return persist(db, manager, payload)
 
 
 @router.put("/projects/{project_id}", response_model=ManagerProjectResponse)
 def update_project(payload: ManagerProjectUpdate,
                    project_id: int = Path(ge=1, le=2147483647),
                    db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
-    owned_project = (
-        select(Project.id)
-        .join(ManagerProjectBrief, ManagerProjectBrief.project_id == Project.id)
-        .where(Project.id == project_id, Project.created_by == manager.id,
-               Project.source == "manager")
-    )
-    if db.scalar(owned_project) is None:
-        raise HTTPException(404, "Manager project not found")
-    validate_skills(payload, db)
-    try:
-        # The database checks the expected revision and increments it in one
-        # statement. This remains atomic across independent API workers.
-        project = db.scalars(
-            update(Project)
-            .where(Project.id == project_id, Project.created_by == manager.id,
-                   Project.source == "manager", Project.version == payload.version)
-            .values(
-                name=payload.name, client_name=payload.client_name,
-                description=payload.description, start_date=payload.start_date,
-                end_date=payload.end_date, version=Project.version + 1,
-            )
-            .returning(Project)
-            .execution_options(synchronize_session="fetch", populate_existing=True)
-        ).one_or_none()
-        if project is None:
-            db.rollback()
-            # Do not reveal revisions of missing or inaccessible projects.
-            if db.scalar(owned_project) is None:
-                raise HTTPException(404, "Manager project not found")
-            raise HTTPException(409, detail={
-                "code": "project_version_conflict",
-                "message": "This project changed since you opened it. Reload the latest version before saving.",
-            })
-        brief = db.scalars(
-            update(ManagerProjectBrief)
-            .where(ManagerProjectBrief.project_id == project_id)
-            .values(details=brief_details(payload))
-            .returning(ManagerProjectBrief)
-            .execution_options(synchronize_session="fetch", populate_existing=True)
-        ).one_or_none()
-        if brief is None:
-            raise HTTPException(404, "Manager project not found")
-        # Capture a consistent response before releasing the project row lock.
-        result = serialize(project, brief)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return result
+    return persist(db, manager, payload, project_id)
+
+
+@router.post("/projects/{project_id}/recommendations", response_model=RecommendationResponse)
+def project_recommendations(payload: RecommendationRequest,
+                            project_id: int = Path(ge=1, le=2147483647),
+                            db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return recommend(db, manager.id, project_id, payload)
+
+
+@router.post("/projects/{project_id}/recommendations/analysis",response_model=AnalysisResponse)
+def project_analysis(payload: AnalysisRequest,project_id: int = Path(ge=1,le=2147483647),
+                     owner_id: int = Depends(analysis_owner),
+                     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+                     factory=Depends(get_analysis_session_factory)):
+    return analyze(factory,owner_id,credentials,project_id,payload)
+
+
+@router.post("/projects/{project_id}/analyst/turns", response_model=TurnResponse)
+def project_analyst_turn(payload: TurnRequest, project_id: int = Path(ge=1, le=2147483647),
+                         owner_id: int = Depends(analysis_owner),
+                         credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+                         factory=Depends(get_analysis_session_factory)):
+    return turn(factory, owner_id, credentials, project_id, payload)
+
+
+@router.post("/projects/{project_id}/recommendations/refinements", response_model=ApplyResponse)
+def project_refinement(payload: ApplyRequest, project_id: int = Path(ge=1, le=2147483647),
+                       owner_id: int = Depends(analysis_owner),
+                       credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+                       factory=Depends(get_analysis_session_factory)):
+    return apply_refinement(factory, owner_id, credentials, project_id, payload)

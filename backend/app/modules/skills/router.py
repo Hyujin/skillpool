@@ -1,7 +1,7 @@
 ﻿
 """
 Module: skills.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Skills catalog and authenticated employee skills API.
 Revision History:
     2026-11-10 | Initial creation | Add skills retrieval endpoints | Eugene Cortes

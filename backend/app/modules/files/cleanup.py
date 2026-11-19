@@ -1,6 +1,6 @@
 
 """
-TeyvatCore orphaned file maintenance utility.
+SkillPool orphaned file maintenance utility.
 
 Dry-run only in this initial implementation.
 """
@@ -22,7 +22,7 @@ STORAGE_FILENAME_PATTERN = re.compile(
 
 
 def is_valid_storage_filename(filename: str) -> bool:
-    """Check whether a filename matches TeyvatCore's storage-key format."""
+    """Check whether a filename matches SkillPool's storage-key format."""
     return STORAGE_FILENAME_PATTERN.fullmatch(filename) is not None
 # [END] FILE-CLEANUP-003
 

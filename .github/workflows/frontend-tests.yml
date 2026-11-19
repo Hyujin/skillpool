@@ -1,6 +1,6 @@
-# [START] TEYVATCORE-FRONTEND-CI
+# [START] SKILLPOOL-FRONTEND-CI
 
-name: TeyvatCore Frontend CI
+name: SkillPool Frontend CI
 
 on:
   push:
@@ -48,4 +48,4 @@ jobs:
       - name: Check TypeScript and build
         run: npm run build
 
-# [END] TEYVATCORE-FRONTEND-CI
+# [END] SKILLPOOL-FRONTEND-CI

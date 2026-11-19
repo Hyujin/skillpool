@@ -1,0 +1,10 @@
+{
+    "chat.disableAIFeatures": true,
+    "python.terminal.useEnvFile": true,
+    "files.exclude": {
+        "": true
+    },
+    "search.exclude": {
+        "": true
+    }
+}

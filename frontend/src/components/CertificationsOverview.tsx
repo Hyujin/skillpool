@@ -1,6 +1,6 @@
 /**
  * Module: CertificationsOverview.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Display and add authenticated employee certifications.
  * Revision History:
  *   2026-11-11 | Initial creation | Connect certifications to FastAPI

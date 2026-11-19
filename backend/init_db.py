@@ -1,6 +1,6 @@
 """
 Module: init_db.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Development-only PostgreSQL table initialization.
 """
 

@@ -1,13 +1,13 @@
 /**
  * Module: authFetch.ts
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Fetch wrapper that attaches the access token and handles expiry.
  * Revision History:
  *   2026-11-10 | Initial creation | Add authenticated fetch helper | Eugene Cortes
  */
 
 const API_BASE_URL = "http://127.0.0.1:8000";
-const TOKEN_KEY = "teyvatcore_access_token";
+import { getAccessToken, clearAccessToken } from "../appIdentity";
 const LOGIN_PATH = "/login"; // change to your real login route
 
 // [START] API-001: Define session expiry error
@@ -23,7 +23,7 @@ export async function authFetch(
   path: string,
   options: RequestInit = {},
 ): Promise<Response> {
-  const token = sessionStorage.getItem(TOKEN_KEY);
+  const token = getAccessToken();
 
   if (!token) {
     window.location.assign(LOGIN_PATH);
@@ -39,7 +39,7 @@ export async function authFetch(
   });
 
   if (response.status === 401) {
-    sessionStorage.removeItem(TOKEN_KEY);
+    clearAccessToken();
     window.location.assign(LOGIN_PATH);
     throw new SessionExpiredError();
   }

@@ -12,10 +12,10 @@ From `backend`, with the existing environment configured, run:
 .\.venv\Scripts\python.exe init_db.py
 ```
 
-This creates the new `manager_project_briefs` table without altering existing
-tables. Planning details are validated by Pydantic and stored as a JSON brief
-linked to a manager-created project. This initial storage is separate from the
-unintegrated HR/staffing SQL scripts; those scripts are not required here.
+On an empty database this creates the mapped application tables, including
+normalized project requirements. It does not upgrade existing tables. Existing
+installations must apply migrations 001 (if needed) and 002 before deploying the
+synchronizing backend. Do not run init_db.py as a migration substitute.
 
 Use an account whose existing `employees.role` is `manager` or `admin`
 (case-insensitive). Registration continues to create employee accounts only.
@@ -26,7 +26,7 @@ is promoted automatically. Sign in with that account to land on `/manager`.
 
 - `GET /manager/projects`: list the authenticated manager's project briefs.
 - `POST /manager/projects`: create a project and planning brief atomically.
-- `PUT /manager/projects/{id}`: replace a complete owned project brief.
+- `PUT /manager/projects/{id}`: update an owned project brief; omitted requirement collections are preserved.
 
 ## Versioned updates and existing installations
 
@@ -79,3 +79,82 @@ self-service APIs, but normalized multiple role memberships are future work.
 Staffing figures describe requested headcount, not actual assigned capacity.
 Employee search, assignment/invitation workflows, matching scores, PPR, and leave
 approvals are not included in this first iteration.
+
+## Synchronized requirements
+
+Manager brief JSON is authoritative for editable planning values. Project core
+columns remain authoritative for identity, dates, creator, and version. The
+normalized requirements and extended project columns are projections, written
+in the same transaction as the brief and version. GET remains read-only and
+uses core columns plus JSON, preserving its response contract and array order.
+
+PUT preserves omitted `skills`, `staffing`, and `critical_periods`; an explicit
+empty array removes that collection. Preserved milestones are revalidated
+against changed project dates. Duplicate role names or milestone labels, and
+ambiguous replacements, return 422 with no persisted changes. Skill IDs are
+unique. Existing requirement IDs and normalized-only minimum experience/notes
+are preserved for unchanged natural keys and a single unambiguous positional
+rename. Multiple simultaneous renames require separate saves. Explicit removal
+of a requirement also removes its metadata; consider this before clearing a
+collection. No employee assignments, allocations, availability, or invitations
+are changed by project planning saves.
+
+Mapping: Draft/Planning -> INCOMING, Active -> ACTIVE, Completed -> COMPLETED,
+Cancelled -> CANCELLED. Work arrangements are uppercase. Skill mandatory maps
+to MANDATORY (legacy REQUIRED is recognized through the authoritative JSON),
+secondary to PREFERRED. Seniority maps to JUNIOR/MID/SENIOR/LEAD or NULL for Any.
+Period importance maps to IMPORTANT/CRITICAL. A compatible existing office FK
+is retained when its city matches the location text case-insensitively; otherwise
+it is cleared. Free text never selects or creates an office. Creator remains
+the authorization owner; manager_id projects that ownership.
+
+The atomic version claim occurs before any child writes and holds the project
+row lock until commit. All future normalized-requirement writers must use the
+same project-version protocol. A failed synchronization restores core columns,
+all children, JSON, and version. Read endpoints do not repair legacy records;
+missing briefs remain excluded. An explicit user save synchronizes its project,
+but no bulk legacy reconciliation runs at startup or in migrations. Missing JSON
+collections with existing normalized rows require explicit resolution instead
+of silent clearing.
+
+## Migration 002 rollout
+
+`migrations/002_manager_requirement_projections.sql` adds missing office/project
+projection schema and requirement tables, and widens staffing role names and
+milestone labels to at least 150 characters. It preserves populated tables,
+IDs, metadata, versions, and brief JSON. It inserts no requirement data and
+performs no legacy JSON backfill. It is transactional, repeatable, and uses a
+five-second lock timeout. Unexpected column types/missing required columns or
+relationships fail and roll back instead of coercing data. Existing arbitrary
+custom schemas still require an explicit schema review before migration.
+
+1. Pause Manager/application writes and verify the exact target with
+   `SELECT current_database()`. Inventory existing schema and legacy drift.
+2. Create and verify a full pg_dump backup outside the repository. Rehearse its
+   restore and migration on an isolated PostgreSQL 17 server first.
+3. Apply 001 only if version is absent; never rerun 001 on a migrated database.
+4. With an explicit development target and ON_ERROR_STOP, apply 002:
+
+   ```text
+   psql -h 127.0.0.1 -p 5433 -U portal_user -d teyvatcore -v ON_ERROR_STOP=1 -f migrations/002_manager_requirement_projections.sql
+   ```
+
+5. Verify column widths, constraints, original row counts/contents, versions,
+   and unchanged JSON, then deploy the backend and perform read-only checks.
+   If a compatibility problem appears, stop writes and investigate; do not
+   reset the database or run an automatic reconciliation.
+
+Neither existing local database is migrated by the implementation/test work.
+Use only a fresh disposable PostgreSQL instance for verification. From backend,
+set POSTGRES_PASSWORD to that container's password, TEST_POSTGRES_PORT to its
+separate loopback port, TEST_DISPOSABLE_POSTGRES=1 and SEED_VERIFICATION_FRESH=1;
+then run `python -B -m pytest -q -p no:cacheprovider`. These opt-in tests create
+new uniquely named databases inside that disposable instance. Never use ports
+5432/5433 for disposable tests or run the suite against development.
+Project briefs accept an optional `budget` at project and staffing-role level
+with a decimal `amount`, PHP `currency`, and `unit` of `monthly` or `total`.
+Roles can also record `salary_grades` with optional minimum, maximum, and
+preferred levels from 8 through 15. These are planning fields stored in the
+existing brief. Older clients may omit them on update, and sending null
+explicitly clears them. Recommendations continue to use the existing matching
+criteria.

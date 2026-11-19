@@ -1,6 +1,6 @@
 /**
  * Module: App.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Authentication and protected page routing.
  * Revision History:
  *   2026-11-10 | Initial creation | Company Portal login | Eugene  Cortes
@@ -20,9 +20,9 @@ import {
 import Dashboard from "./pages/Dashboard";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import "./App.css";
+import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
 
 const API_BASE_URL = "http://127.0.0.1:8000";
-const TOKEN_KEY = "teyvatcore_access_token";
 
 const canManage = (employee: Employee) => ["manager", "admin"].includes(employee.role.toLowerCase());
 const homePath = (employee: Employee) => canManage(employee) ? "/manager" : "/dashboard";
@@ -64,7 +64,7 @@ function Portal() {
     const controller = new AbortController();
 
     async function verifySession() {
-      const token = sessionStorage.getItem(TOKEN_KEY);
+      const token = getAccessToken();
 
       if (!token) {
         setCheckingSession(false);
@@ -90,7 +90,7 @@ function Portal() {
         }
       } catch {
         if (!controller.signal.aborted) {
-          sessionStorage.removeItem(TOKEN_KEY);
+          clearAccessToken();
           setEmployee(null);
         }
       } finally {
@@ -133,7 +133,7 @@ function Portal() {
 
       const data: LoginResponse = await response.json();
 
-      sessionStorage.setItem(TOKEN_KEY, data.access_token);
+      storeAccessToken(data.access_token);
       setEmployee(data.employee);
       setPassword("");
 
@@ -150,7 +150,7 @@ function Portal() {
 
   // [START] AUTH-005: Employee logout
   function handleLogout() {
-    sessionStorage.removeItem(TOKEN_KEY);
+    clearAccessToken();
     setEmployee(null);
     setPassword("");
     setError("");
@@ -163,8 +163,8 @@ function Portal() {
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>Company Portal</h1>
-          <p>Sign in to your organization workspace</p>
+          <h1>{APP_NAME}</h1>
+          <p>{APP_DESCRIPTION}</p>
 
           <form onSubmit={handleLogin}>
             <label htmlFor="email">Work Email</label>

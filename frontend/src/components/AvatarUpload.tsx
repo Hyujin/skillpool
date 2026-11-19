@@ -1,6 +1,6 @@
 /**
  * Module: AvatarUpload.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Display and upload the authenticated employee's profile picture.
  * Revision History:
  *   2026-11-10 | Initial creation | Add profile picture upload | Eugene Cortes
