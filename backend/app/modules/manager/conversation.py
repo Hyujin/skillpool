@@ -701,10 +701,15 @@ def turn(factory, owner, credentials, project, payload):
             contextual = retrieve(tool, payload.question, scenario or latest, facts, active_criteria, previous, related_status)
             logger.debug("staffing retrieval tool=%s outcome=%s elapsed_ms=%.1f", tool.tool, contextual.status,
                          (monotonic() - started) * 1000)
-            if grounded_response.enabled():
-                prepared = grounded_response.evidence_for(tool, contextual, scenario or latest, facts, active_criteria)
+            if (route == "deterministic_retrieval" and grounded_response.enabled()
+                    and re.search(r"\b(?:brief|break down)\b", payload.question, re.I)):
+                follow_up = bool(previous and (
+                    previous.employee_id == contextual.employee_id if contextual.employee_id is not None
+                    else previous.scope == "workforce" and previous.claims
+                ))
+                prepared = grounded_response.evidence_for(tool, contextual, scenario or latest, follow_up=follow_up)
                 if prepared is not None:
-                    contextual = grounded_response.generate(contextual, *prepared)
+                    contextual = grounded_response.generate(contextual, prepared)
                     # Recheck even if generation failed and Python supplies the fallback.
                     started = monotonic()
                     latest = verify_fresh(factory, credentials, owner, project, criteria, payload)
@@ -783,9 +788,16 @@ def turn(factory, owner, credentials, project, payload):
         elif intent == "allocation_clarification":
             status, summary = "clarification", "Which allocation should I evaluate? Enter a whole percentage from 1% to 100%."
         elif intent == "clarification":
-            status, summary = "clarification", "Ask about eligibility, the closest match, skill gaps, scheduling, a comparison, or an allocation scenario."
+            status = "clarification"
+            if previous:
+                summary = ("I couldn't connect that follow-up to the evidence we were discussing. "
+                           "Which person or requirement did you mean?")
+            else:
+                summary = ("I couldn't connect that question to this staffing search. "
+                           "What decision are you trying to make about this role?")
         elif intent == "skills":
-            status, summary = "clarification", "Ask about the workforce's mandatory skill gaps or identify a candidate by a unique shortlist name or reference."
+            status, summary = "clarification", ("Do you mean the skill gaps across the search, or the requirements a particular candidate meets? "
+                                                "If you mean one candidate, which one?")
         else:
             try:
                 status, summary, details, employee, comparison = explain(

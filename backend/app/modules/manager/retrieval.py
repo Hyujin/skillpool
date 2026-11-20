@@ -90,8 +90,8 @@ def lookup_clarification(previous: AnalyticalContext | None) -> ContextualAnswer
     if previous and previous.claims:
         return clarify_claim(previous)
     return ContextualAnswer(
-        "clarification", "Which staffing information should I look up? You can ask for the role requirements, "
-        "eligibility blockers, or evidence for a named shortlist candidate.", [], "retrieval_clarification",
+        "clarification", "I couldn't tell which result would help with that decision. "
+        "Is there a particular requirement or candidate you want to check?", [], "retrieval_clarification",
     )
 
 
@@ -168,7 +168,7 @@ DISPATCH = {
 }
 PRIOR_CANDIDATE = re.compile(
     r"(?:and )?(?:what about|how about|what of|(?:give|show) me (?:a )?role[- ]readiness brief "
-    r"(?:for|on)) (?:them|her|him|this candidate|that candidate)[?.! ]*", re.I,
+    r"(?:for|on)) (?:them|her|him|this candidate|that candidate)(?: focused on capacity)?[?.! ]*", re.I,
 )
 
 
