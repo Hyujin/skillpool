@@ -1,64 +1,107 @@
-import { APP_NAME } from "../appIdentity";
-/**
- * Module: Dashboard.tsx
- * Project: SkillPool
- * Description: Employee skills dashboard.
- * Revision History:
- *   2026-11-10 | Initial creation | Employee dashboard | Eugene  Cortes
- */
-
+import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
-import { Link } from "react-router-dom";
+import { APP_NAME } from "../appIdentity";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
 import CertificationsOverview from "../components/CertificationsOverview";
 import ProjectExperienceOverview from "../components/ProjectExperienceOverview";
+import "./Dashboard.css";
 
+const sections = [
+  { id: "overview", label: "Overview" },
+  { id: "profile", label: "My Profile" },
+  { id: "qualifications", label: "Skills & Certifications" },
+  { id: "experience", label: "Project Experience" },
+  { id: "inbox", label: "Project Invitations / Inbox", planned: true },
+  { id: "leave", label: "Leave Management", planned: true },
+] as const;
 
-interface DashboardProps {
-  employee: Employee;
-  onLogout: () => void;
-}
+type Section = (typeof sections)[number]["id"];
+const sectionPath = (section: Section) =>
+  section === "overview" ? "/dashboard" : `/dashboard?section=${section}`;
 
-// [START] DASH-001: Employee dashboard
-function Dashboard({ employee, onLogout }: DashboardProps) {
+export default function Dashboard({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
+  const [search] = useSearchParams();
+  const current = sections.find(item => item.id === search.get("section")) ?? sections[0];
+  const { id: section, label } = current;
+  const overview = section === "overview";
+  const canManage = ["manager", "admin"].includes(employee.role.toLowerCase());
+
   return (
-    <main className="dashboard-page">
-      <header className="dashboard-header">
-        <h1>{APP_NAME}</h1>
-        {["manager", "admin"].includes(employee.role.toLowerCase()) && <Link to="/manager">Manager workspace</Link>}
-        <button type="button" onClick={onLogout}>
-          Sign Out
-        </button>
+    <main className="dashboard-page employee-portal">
+      <header className="employee-header">
+        <Link className="employee-brand" to={sectionPath("overview")}>
+          {APP_NAME}<span>Employee workspace</span>
+        </Link>
+        <div className="employee-header-actions">
+          {canManage && <Link to="/manager">Manager workspace</Link>}
+          <button type="button" onClick={onLogout}>Sign Out</button>
+        </div>
       </header>
 
-      <section className="dashboard-content">
-        <h2>Welcome back, {employee.full_name}!</h2>
-        <p>Manage your professional skills and career profile.</p>
+      <div className="employee-content">
+        <nav className="employee-nav" aria-label="Employee sections">
+          {sections.map(item => (
+            <Link key={item.id} to={sectionPath(item.id)}
+              aria-current={item.id === section ? "page" : undefined}>
+              {item.label}{"planned" in item && <small>Planned</small>}
+            </Link>
+          ))}
+        </nav>
 
-        {/* [START] DASH-003: Dashboard components */}
-        <div className="dashboard-grid">
-          <EmployeeProfile employee={employee} />
+        <header className="employee-view-heading">
+          <h1>{overview ? `Welcome back, ${employee.full_name}` : label}</h1>
+          {overview && <p>Manage your profile, qualifications, and project experience.</p>}
+        </header>
 
-          <SkillsOverview />
-
-          {/* [START] DASH-004: Certifications overview */}
-          <CertificationsOverview />
-          {/* [END] DASH-004 */}
-
-          {/* [START] DASH-005: Project experience empty state */}
-
-          {/* [START] DASH-005: Project experience overview */}
-          <ProjectExperienceOverview />
-          {/* [END] DASH-005 */}
-
-          {/* [END] DASH-005 */}
+        <div className={`employee-workspace employee-workspace--${section}`}>
+          {/* Keep the existing controllers mounted so section changes preserve loaded data and drafts. */}
+          <div className="employee-sidebar" hidden={section === "qualifications" || section === "experience"}>
+            <div hidden={!overview && section !== "profile"}>
+              <EmployeeProfile employee={employee} managementPath={overview ? sectionPath("profile") : undefined} />
+            </div>
+            <section className="dashboard-panel employee-planned" aria-labelledby="employee-personal-details" hidden={section !== "profile"}>
+              <div className="dashboard-section-header">
+                <h2 id="employee-personal-details">Personal details</h2>
+                <span className="dashboard-section-status">Coming soon</span>
+              </div>
+              <p>Self-service editing for personal details is planned.</p>
+              <ul>
+                <li>Full name and work email</li>
+                <li>Phone number</li>
+                <li>Current city, province, and country</li>
+                <li>Home or residential address</li>
+                <li>Professional summary</li>
+              </ul>
+            </section>
+            <div className="employee-notices" hidden={!overview && section !== "inbox" && section !== "leave"}>
+              <section className="dashboard-panel employee-planned" aria-labelledby="employee-inbox" hidden={!overview && section !== "inbox"}>
+                <div className="dashboard-section-header">
+                  <h2 id="employee-inbox">Project invitations &amp; inbox</h2>
+                  <span className="dashboard-section-status">Coming soon</span>
+                </div>
+                <p>Project invitations and notifications will appear here when the inbox is available.</p>
+              </section>
+              <section className="dashboard-panel employee-planned" aria-labelledby="employee-leave" hidden={!overview && section !== "leave"}>
+                <div className="dashboard-section-header">
+                  <h2 id="employee-leave">Leave management</h2>
+                  <span className="dashboard-section-status">Coming soon</span>
+                </div>
+                <p>Employee leave requests and status tracking are planned.</p>
+              </section>
+            </div>
+          </div>
+          <div className="employee-records" hidden={!overview && section !== "qualifications" && section !== "experience"}>
+            <div className="employee-qualifications" hidden={!overview && section !== "qualifications"}>
+              <SkillsOverview />
+              <CertificationsOverview />
+            </div>
+            <div hidden={!overview && section !== "experience"}>
+              <ProjectExperienceOverview />
+            </div>
+          </div>
         </div>
-        {/* [END] DASH-003 */}
-      </section>
+      </div>
     </main>
   );
 }
-// [END] DASH-001
-
-export default Dashboard;

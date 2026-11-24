@@ -10,15 +10,17 @@
  */
 
 import type { Employee } from "../App";
+import { Link } from "react-router-dom";
 import AvatarUpload from "./AvatarUpload";
 
 
 interface EmployeeProfileProps {
   employee: Employee;
+  managementPath?: string;
 }
 
 // [START] PROFILE-001: Display employee information
-function EmployeeProfile({ employee }: EmployeeProfileProps) {
+function EmployeeProfile({ employee, managementPath }: EmployeeProfileProps) {
   return (
     <article className="dashboard-panel">
       <div className="profile-section-header">
@@ -33,7 +35,6 @@ function EmployeeProfile({ employee }: EmployeeProfileProps) {
         <AvatarUpload fullName={employee.full_name} />
         <div className="profile-identity-details">
           <h4>{employee.full_name}</h4>
-          <p>{employee.email}</p>
         </div>
       </div>
       {/* [END] PROFILE-003 */}
@@ -41,20 +42,16 @@ function EmployeeProfile({ employee }: EmployeeProfileProps) {
       {/* [START] PROFILE-004: Employee details */}
       <div className="profile-details">
         <div className="profile-detail-row">
-          <span>Full Name</span>
-          <strong>{employee.full_name}</strong>
-        </div>
-
-        <div className="profile-detail-row">
-          <span>Email Address</span>
+          <span>Work email</span>
           <strong>{employee.email}</strong>
         </div>
 
         <div className="profile-detail-row">
-          <span>Account Role</span>
-          <strong>{employee.role}</strong>
+          <span>Account status</span>
+          <strong>{employee.is_active ? "Active" : "Inactive"}</strong>
         </div>
       </div>
+      {managementPath && <Link className="employee-profile-link" to={managementPath}>Manage my profile</Link>}
       {/* [END] PROFILE-004 */}
     </article>
   );

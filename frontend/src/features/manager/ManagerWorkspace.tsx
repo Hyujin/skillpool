@@ -68,7 +68,7 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   }
   const headcount = projects.filter(p => !["Completed", "Cancelled"].includes(p.status))
     .reduce((sum, project) => sum + project.staffing.reduce((total, need) => total + need.headcount, 0), 0);
-  return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}`}>
+  return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
     <header className="manager-header"><Link to="/manager" className="manager-brand" onClick={event => { event.preventDefault(); back(); }}>{APP_NAME} <span>Manager workspace</span></Link>
       <nav aria-label="Workspace"><Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>

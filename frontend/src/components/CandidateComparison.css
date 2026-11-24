@@ -1,9 +1,9 @@
-.candidate-comparison{margin:12px 0 20px;border:1px solid #dce4ed;border-radius:10px;overflow:hidden;min-width:0}
-.candidate-column-headings,.candidate-summary-grid{display:grid;grid-template-columns:minmax(180px,1.25fr) minmax(100px,.55fr) minmax(160px,.85fr) minmax(180px,1fr);gap:16px;align-items:start}
-.candidate-column-headings{background:#f3f6f9;padding:10px 16px;color:#607389;font-size:11px;font-weight:600;border-bottom:1px solid #dce4ed}
+.candidate-comparison{margin:12px 0 20px;border:1px solid #dce4ed;border-radius:10px;min-width:0;container-type:inline-size}
+.candidate-column-headings,.candidate-summary-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.55fr) minmax(0,.85fr) minmax(0,1fr);gap:16px;align-items:start}
+.candidate-column-headings{background:#f3f6f9;padding:10px 16px;color:#607389;font-size:11px;font-weight:600;border-bottom:1px solid #dce4ed;border-radius:9px 9px 0 0}
 .candidate-comparison-list{list-style:none;margin:0;padding:0!important}
 .candidate-comparison-row{padding:16px;border-bottom:1px solid #dce4ed;background:white;min-width:0;overflow-wrap:anywhere}
-.candidate-comparison-row:last-child{border-bottom:0}
+.candidate-comparison-row:last-child{border-bottom:0;border-radius:0 0 9px 9px}
 .candidate-identity{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .candidate-rank{display:inline-grid;place-items:center;flex:0 0 24px;height:24px;border-radius:6px;background:#e9f3f0;font-size:11px;font-weight:700;color:#176b64}
 .candidate-identity h4{font-size:14px;margin:0 0 3px;line-height:1.5}
@@ -41,19 +41,14 @@
 .candidate-group-heading--near .workspace-badge{color:#79551a;background:#fff7e8;border-color:#ebd9af}
 .candidate-comparison--near .candidate-rank{color:#79551a;background:#fff4df}
 .candidate-group-explanation{font-size:12px;color:#607389;margin:0 0 12px}
-@media(max-width:1100px){
- .candidate-column-headings,.candidate-summary-grid{grid-template-columns:minmax(160px,1.1fr) minmax(85px,.5fr) minmax(150px,.9fr) minmax(140px,1fr);gap:12px}
-}
-@media(max-width:850px){
+@container (max-width:42rem){
  .candidate-column-headings{display:none}
  .candidate-summary-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
  .candidate-mobile-label{display:block;font-size:10px;font-weight:600;color:#607389;margin-bottom:4px}
  .candidate-fit strong{font-size:20px}.candidate-fit{align-items:flex-start}
 }
-@media(max-width:540px){
- .candidate-comparison{border:0;overflow:visible}
- .candidate-comparison-list{display:grid;gap:12px}
- .candidate-comparison-row{padding:14px;border:1px solid #dce4ed!important;border-radius:10px}
+@container (max-width:27rem){
+ .candidate-comparison-row{padding:14px}
  .candidate-identity{grid-column:1/-1}
  .candidate-skill-summary{grid-column:1/-1}
  .candidate-summary-grid{gap:12px}

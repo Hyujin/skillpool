@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { authFetch } from "../api/authFetch";
@@ -33,6 +33,37 @@ beforeEach(() => {
     criteria_fingerprint: body.criteria_fingerprint, client_turn_id: body.client_turn_id,
     status: "answered", summary: "Automatic overview", details: [], suggested_next_steps: [],
   }));
+});
+
+it("keeps analyst and results controls in separate panels across collapse", async () => {
+  request.mockImplementation(async () => json(results));
+  render(<ProjectRecommendations project={project} />);
+  const analyst = screen.getByRole("region", { name: "Gemma AI Analyst" });
+  const staffing = screen.getByRole("region", { name: "Staffing results" });
+  const history = within(analyst).getByRole("log", { name: "Staffing conversation" });
+  const rankings = within(staffing).getByRole("region", { name: "Recommendation results" });
+  expect(history).toBeEmptyDOMElement();
+  expect(within(rankings).getByRole("heading", { name: "Build your shortlist" })).toBeVisible();
+  expect(within(rankings).queryByLabelText("Staffing role")).not.toBeInTheDocument();
+  expect(within(analyst).getByRole("textbox", { name: "Ask about staffing" })).toBeDisabled();
+  expect(within(staffing).getByLabelText("Staffing role")).toBeVisible();
+  expect(within(staffing).getByLabelText("Required allocation (%)")).toBeVisible();
+  await userEvent.click(within(staffing).getByRole("button", { name: "Find Suitable Employees" }));
+  expect(await within(analyst).findByText("Automatic overview")).toBeVisible();
+  expect(within(rankings).getByRole("heading", { name: "Eligible candidates" })).toBeVisible();
+  expect(within(rankings).getByRole("list", { name: "Near-match rankings" })).toBeVisible();
+  const composer = within(analyst).getByRole("textbox", { name: "Ask about staffing" });
+  expect(history).not.toContainElement(composer);
+  await userEvent.type(composer, "What is the strongest match?");
+
+  await userEvent.click(screen.getByRole("button", { name: "Collapse staffing" }));
+  expect(analyst).not.toBeVisible();
+  expect(staffing).not.toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Expand staffing" }));
+  expect(composer).toBeVisible();
+  expect(composer).toHaveValue("What is the strongest match?");
+  expect(within(staffing).getByRole("button", { name: "Refresh recommendations" })).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("automatically analyzes each unchanged shortlist once and offers retry on failure", async () => {

@@ -106,57 +106,63 @@ export default function ProjectRecommendations({ project, outdated = false, onRe
       if (current()) { setLoadingFor(null); request.current = null; }
     }
   }
-  return <section className="manager-panel recommendation-panel" aria-label="Employee recommendations">
+  return <section className="recommendation-panel" aria-label="Employee recommendations">
     <div className="workspace-section-heading"><div><p className="manager-eyebrow">STAFFING</p><h2>Suitable employees</h2></div><div className="staffing-heading-actions"><span className="workspace-badge">Deterministic matching</span><button type="button" aria-expanded={!collapsed} aria-controls={staffingPanelId} onClick={() => setCollapsed(value => !value)}>{collapsed ? "Expand staffing" : "Collapse staffing"}</button></div></div>
-    <div id={staffingPanelId} hidden={collapsed}>
-    <p>Ranked workforce matches for the saved project. Recommendations do not assign employees or change allocations.</p>
-    {changed && <p className="manager-state manager-state--warning" role="status">Recommendations are outdated. Save or reload the project, then refresh.</p>}
-    {stale && onReloadProject && <button type="button" disabled={outdated} onClick={onReloadProject}>Reload saved project</button>}
-    <div className="recommendation-criteria" aria-label="Recommendation criteria"><div className="recommendation-controls">
-      <label>Staffing role<select value={staffingIndex} disabled={loading || outdated} onChange={e => {
-        setStaffingIndex(Number(e.target.value)); setResults(null); setScenario(null); setShowOriginal(false); setError(""); setLoadingFor(null);
-      }}>{project.staffing.map((need, index) => <option key={index} value={index}>{need.role} ({need.seniority})</option>)}</select></label>
-      <label>Required allocation (%)<input type="number" min={1} max={100} step={1} value={allocation} disabled={outdated}
-        onChange={e => { setAllocation(Number(e.target.value)); setResults(null); setScenario(null); setShowOriginal(false); setError(""); setLoadingFor(null); }} /></label>
-      <button type="button" className="manager-primary" disabled={loading || outdated || stale || !project.staffing.length || !Number.isInteger(allocation) || allocation < 1 || allocation > 100}
-        onClick={generate}>{loading ? "Finding employees…" : results ? "Refresh recommendations" : "Find Suitable Employees"}</button>
-    </div></div>
-    {!project.staffing.length && <p className="manager-state">Add and save a staffing role before finding employees.</p>}
-    {loading && <p className="manager-state manager-state--loading" role="status">Checking skills and project-period availability…</p>}
-    {error && errorFor === identity && <p className="manager-error" role="alert">{error}</p>}
-    {!results && !loading && !changed && !error && !!project.staffing.length && <div className="workspace-empty">
-      <span className="workspace-empty-mark" aria-hidden="true">&#9678;</span><h3>Build your shortlist</h3><p>Select a role and allocation, then find employees who match this project's saved requirements.</p>
-    </div>}
-    {scenario && !changed && <section className="manager-state staffing-refinement" aria-label="Active refinement">
-      <h3>Active refinement</h3>
-      <p>Allocation: {scenario.refined.required_allocation}%. Original: {scenario.original.required_allocation}%.</p>
-      {scenario.criteria.refinement && <ul>
-        {scenario.criteria.refinement.required_skills.map(skill => <li key={`required-${skill.skill_id}`}>Require {skillLabels[skill.skill_id] ?? `skill ${skill.skill_id}`} · {skill.proficiency}</li>)}
-        {scenario.criteria.refinement.preferred_skills.map(skill => <li key={`preferred-${skill.skill_id}`}>Prefer {skillLabels[skill.skill_id] ?? `skill ${skill.skill_id}`} · {skill.proficiency}</li>)}
-        {scenario.criteria.refinement.preferred_seniority && <li>Prefer {scenario.criteria.refinement.preferred_seniority} seniority</li>}
-        {scenario.criteria.refinement.fewer_conflicts && <li>Prefer fewer important-period conflicts</li>}
-      </ul>}
-      <p>Eligible: {scenario.original.eligible_count} → {scenario.refined.eligible_count}. Near matches: {scenario.original.near_match_count} → {scenario.refined.near_match_count}.</p>
-      <button type="button" onClick={() => setShowOriginal(value => !value)}>{showOriginal ? "View refined recommendations" : "View original recommendations"}</button>{" "}
-      <button type="button" disabled={loading} onClick={() => { setScenario(null); setShowOriginal(false); }}>Reset to baseline</button>
-      {!!scenario.movement.length && <details><summary>Rank movement and constraint gaps</summary><ul>
-        {scenario.movement.map(row => <li key={row.employee_id}>{row.display_name}: {row.original} → {row.refined}
-          {!!row.added_gaps.length && <div>Added gaps: {row.added_gaps.join(", ")}</div>}
-          {!!row.resolved_gaps.length && <div>Resolved gaps: {row.resolved_gaps.join(", ")}</div>}
-        </li>)}
-      </ul></details>}
-    </section>}
-    {visible && !changed && <p>{showOriginal ? "Original recommendations · " : ""}{visible.eligible_count} eligible · {visible.near_match_count} near matches · Generated {new Date(visible.generated_at).toLocaleString()}</p>}
-    <AnalystChat projectId={project.id} criteria={activeCriteria} results={active}
-      outdated={changed} onStale={markStale} baselineAllocation={scenario?.original.required_allocation} onApply={apply} />
-    {visible && !changed && <div className="recommendation-results">
-      {Object.keys(visible.effective_weights).length
-        ? <p>Scoring weights: {Object.entries(visible.effective_weights).map(([key, value]) => `${key} ${(value * 100).toFixed(1)}%`).join(" · ")}</p>
-        : <p>No scored qualifications for this role. Availability orders equally eligible candidates.</p>}
-      <div className="candidate-group-heading"><h3>Eligible candidates</h3><span className="workspace-badge">Eligible</span></div>{visible.candidates.length ? <CandidateComparison key={`${visible.generated_at}:${visible.criteria_fingerprint}:eligible`} candidates={visible.candidates} classification="eligible" /> : <div className="manager-state"><p>No eligible employees meet all constraints.</p><p>Near matches may have useful skills, but do not satisfy every requirement. Review their gaps and scheduling evidence before making staffing decisions.</p></div>}
-      <div className="candidate-group-heading candidate-group-heading--near"><h3>Near matches — requirements not met</h3><span className="workspace-badge">Not eligible</span></div><p className="candidate-group-explanation">Near matches are not eligible for this request. Ranking and classifications are supplied by deterministic matching.</p>{visible.near_matches.length ? <CandidateComparison key={`${visible.generated_at}:${visible.criteria_fingerprint}:near`} candidates={visible.near_matches} classification="near" /> : <p className="manager-state">No near matches.</p>}
-      <ul>{visible.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
-    </div>}
+    <div id={staffingPanelId} className="staffing-workspace" hidden={collapsed}>
+      <div className="manager-panel staffing-analyst">
+        <AnalystChat projectId={project.id} criteria={activeCriteria} results={active}
+          outdated={changed} onStale={markStale} baselineAllocation={scenario?.original.required_allocation} onApply={apply} />
+      </div>
+      <section className="manager-panel staffing-results" aria-label="Staffing results">
+        <p className="recommendation-intro">Ranked workforce matches for the saved project. Recommendations do not assign employees or change allocations.</p>
+        {changed && <p className="manager-state manager-state--warning" role="status">Recommendations are outdated. Save or reload the project, then refresh.</p>}
+        {stale && onReloadProject && <button type="button" disabled={outdated} onClick={onReloadProject}>Reload saved project</button>}
+        <div className="recommendation-criteria" aria-label="Recommendation criteria"><div className="recommendation-controls">
+          <label>Staffing role<select value={staffingIndex} disabled={loading || outdated} onChange={e => {
+            setStaffingIndex(Number(e.target.value)); setResults(null); setScenario(null); setShowOriginal(false); setError(""); setLoadingFor(null);
+          }}>{project.staffing.map((need, index) => <option key={index} value={index}>{need.role} ({need.seniority})</option>)}</select></label>
+          <label>Required allocation (%)<input type="number" min={1} max={100} step={1} value={allocation} disabled={outdated}
+            onChange={e => { setAllocation(Number(e.target.value)); setResults(null); setScenario(null); setShowOriginal(false); setError(""); setLoadingFor(null); }} /></label>
+          <button type="button" className="manager-primary" disabled={loading || outdated || stale || !project.staffing.length || !Number.isInteger(allocation) || allocation < 1 || allocation > 100}
+            onClick={generate}>{loading ? "Finding employees…" : results ? "Refresh recommendations" : "Find Suitable Employees"}</button>
+        </div></div>
+        {!project.staffing.length && <p className="manager-state">Add and save a staffing role before finding employees.</p>}
+        {loading && <p className="manager-state manager-state--loading" role="status">Checking skills and project-period availability…</p>}
+        <div className="staffing-results-scroll" role="region" aria-label="Recommendation results" tabIndex={0}>
+          {error && errorFor === identity && <p className="manager-error" role="alert">{error}</p>}
+          {!results && !loading && !changed && !error && !!project.staffing.length && <div className="workspace-empty">
+            <span className="workspace-empty-mark" aria-hidden="true">&#9678;</span><h3>Build your shortlist</h3><p>Select a role and allocation, then find employees who match this project's saved requirements.</p>
+          </div>}
+          {scenario && !changed && <section className="manager-state staffing-refinement" aria-label="Active refinement">
+            <h3>Active refinement</h3>
+            <p>Allocation: {scenario.refined.required_allocation}%. Original: {scenario.original.required_allocation}%.</p>
+            {scenario.criteria.refinement && <ul>
+              {scenario.criteria.refinement.required_skills.map(skill => <li key={`required-${skill.skill_id}`}>Require {skillLabels[skill.skill_id] ?? `skill ${skill.skill_id}`} · {skill.proficiency}</li>)}
+              {scenario.criteria.refinement.preferred_skills.map(skill => <li key={`preferred-${skill.skill_id}`}>Prefer {skillLabels[skill.skill_id] ?? `skill ${skill.skill_id}`} · {skill.proficiency}</li>)}
+              {scenario.criteria.refinement.preferred_seniority && <li>Prefer {scenario.criteria.refinement.preferred_seniority} seniority</li>}
+              {scenario.criteria.refinement.fewer_conflicts && <li>Prefer fewer important-period conflicts</li>}
+            </ul>}
+            <p>Eligible: {scenario.original.eligible_count} → {scenario.refined.eligible_count}. Near matches: {scenario.original.near_match_count} → {scenario.refined.near_match_count}.</p>
+            <button type="button" onClick={() => setShowOriginal(value => !value)}>{showOriginal ? "View refined recommendations" : "View original recommendations"}</button>{" "}
+            <button type="button" disabled={loading} onClick={() => { setScenario(null); setShowOriginal(false); }}>Reset to baseline</button>
+            {!!scenario.movement.length && <details><summary>Rank movement and constraint gaps</summary><ul>
+              {scenario.movement.map(row => <li key={row.employee_id}>{row.display_name}: {row.original} → {row.refined}
+                {!!row.added_gaps.length && <div>Added gaps: {row.added_gaps.join(", ")}</div>}
+                {!!row.resolved_gaps.length && <div>Resolved gaps: {row.resolved_gaps.join(", ")}</div>}
+              </li>)}
+            </ul></details>}
+          </section>}
+          {visible && !changed && <p>{showOriginal ? "Original recommendations · " : ""}{visible.eligible_count} eligible · {visible.near_match_count} near matches · Generated {new Date(visible.generated_at).toLocaleString()}</p>}
+          {visible && !changed && <div className="recommendation-results">
+            {Object.keys(visible.effective_weights).length
+              ? <p>Scoring weights: {Object.entries(visible.effective_weights).map(([key, value]) => `${key} ${(value * 100).toFixed(1)}%`).join(" · ")}</p>
+              : <p>No scored qualifications for this role. Availability orders equally eligible candidates.</p>}
+            <div className="candidate-group-heading"><h3>Eligible candidates</h3><span className="workspace-badge">Eligible</span></div>{visible.candidates.length ? <CandidateComparison key={`${visible.generated_at}:${visible.criteria_fingerprint}:eligible`} candidates={visible.candidates} classification="eligible" /> : <div className="manager-state"><p>No eligible employees meet all constraints.</p><p>Near matches may have useful skills, but do not satisfy every requirement. Review their gaps and scheduling evidence before making staffing decisions.</p></div>}
+            <div className="candidate-group-heading candidate-group-heading--near"><h3>Near matches — requirements not met</h3><span className="workspace-badge">Not eligible</span></div><p className="candidate-group-explanation">Near matches are not eligible for this request. Ranking and classifications are supplied by deterministic matching.</p>{visible.near_matches.length ? <CandidateComparison key={`${visible.generated_at}:${visible.criteria_fingerprint}:near`} candidates={visible.near_matches} classification="near" /> : <p className="manager-state">No near matches.</p>}
+            <ul>{visible.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+          </div>}
+        </div>
+      </section>
     </div>
   </section>;
 }
