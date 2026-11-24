@@ -18,6 +18,7 @@ from app.core.security import create_access_token
 from app.main import app
 from app.modules.ai.contracts import InferenceError
 from app.modules.ai.service import parse_output
+from app.modules.auth.router import get_db
 from app.modules.manager import analyst, conversation as chat
 from tests.fake_ai import use_fake_ai
 from app.modules.manager.recommendation_schemas import RecommendationRequest, RecommendationResponse
@@ -117,8 +118,10 @@ def analysis_database(test_database):
     with test_database.connect().execution_options(isolation_level='AUTOCOMMIT') as c:
         c.exec_driver_sql(f'CREATE DATABASE "{database}"')
     engine=create_engine(url.set(database=database));Base.metadata.create_all(engine)
-    with engine.begin() as c:
-        c.exec_driver_sql((Path(__file__).resolve().parents[1]/'dev_seed'/'verification_schema.sql').read_text())
+    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+        for name in ("002_manager_requirement_projections.sql", "004_workforce_schema.sql"):
+            c.exec_driver_sql((migrations / name).read_text(encoding="utf-8"), execution_options={"no_parameters": True})
     yield engine
     engine.dispose()
 
@@ -590,6 +593,22 @@ def mock_valid(monkeypatch,engine):
             'staffing_gaps':p['allowed_staffing_gaps'],'clarification_questions':[]})
     use_fake_ai(monkeypatch, chat)
     return chat
+
+
+
+def test_recommendation_api_from_numbered_migrations(analyst_api, monkeypatch):
+    client, engine, (owner, _, _, project), payload = analyst_api
+
+    def migrated_session():
+        with Session(engine) as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, migrated_session)
+    criteria = {key: value for key, value in payload.items() if key in RecommendationRequest.model_fields}
+    response = client.post(f"/manager/projects/{project}/recommendations", headers=headers(owner), json=criteria)
+    assert response.status_code == 200, response.text
+    assert response.json()["workforce_fingerprint"] == payload["workforce_fingerprint"]
+    assert response.json()["eligible_count"] >= 1
 
 
 def test_analysis_api_auth_valid_output_and_no_database_transaction(analyst_api,monkeypatch):

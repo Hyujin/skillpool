@@ -244,6 +244,7 @@ frontend/dist/
 !/backend/migrations/001_project_version.sql
 !/backend/migrations/002_manager_requirement_projections.sql
 !/backend/migrations/003_analyst_conversation_store.sql
+!/backend/migrations/004_workforce_schema.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md
