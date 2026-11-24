@@ -36,7 +36,7 @@ def project_payload():
     """A valid employee-created project."""
 
     return {
-        "name": "TeyvatCore Test Project",
+        "name": "SkillPool Test Project",
         "client_name": "Test Client",
         "description": "Automated API testing project",
         "start_date": "2026-01-01",
@@ -122,19 +122,19 @@ def test_update_project(authenticated_client, project_payload):
         f"/projects/me/{project_id}",
         headers=headers,
         json={
-            "name": "Updated TeyvatCore Project",
+            "name": "Updated SkillPool Project",
             "role": "Senior Software Engineer",
         },
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["name"] == "Updated TeyvatCore Project"
+    assert response.json()["name"] == "Updated SkillPool Project"
     assert response.json()["role"] == "Senior Software Engineer"
 
     remaining = client.get("/projects/me", headers=headers)
 
     assert remaining.status_code == 200
-    assert remaining.json()[0]["name"] == "Updated TeyvatCore Project"
+    assert remaining.json()[0]["name"] == "Updated SkillPool Project"
 # [END] PROJECT-TEST-004
 
 

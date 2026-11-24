@@ -66,6 +66,109 @@ def test_manager_ownership(client, accounts, brief):
     assert client.patch(f'/projects/me/{project["id"]}', headers=owner, json={"name": "Changed"}).status_code == 404
 
 
+def test_role_skills_and_grades_accept_current_and_legacy_payloads(client, accounts, brief, db_session):
+    headers = accounts[0][0]
+    java = Skill(name="Java", category="Programming")
+    db_session.add(java)
+    db_session.flush()
+    legacy_role = {"role": "Backend Engineer", "headcount": 5}
+    role = {
+        **legacy_role,
+        "skills": [{"skill_id": java.id, "priority": "mandatory", "proficiency": "Intermediate", "minimum_years": 2}],
+        "salary_grades": {"minimum": 8, "maximum": 9, "preferred": 9},
+    }
+    payload = {**brief, "staffing": [role]}
+    created = client.post("/manager/projects", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["staffing"][0]["skills"] == role["skills"]
+    assert created.json()["staffing"][0]["salary_grades"] == role["salary_grades"]
+    path = f'/manager/projects/{created.json()["id"]}'
+
+    invalid_role = {**role, "skills": [{**role["skills"][0], "unexpected": True}],
+                    "salary_grades": {**role["salary_grades"], "minimum": 7}}
+    invalid = client.put(path, headers=headers, json={**payload, "version": 1, "staffing": [invalid_role]})
+    assert invalid.status_code == 422
+    assert [(issue["type"], issue["loc"]) for issue in invalid.json()["detail"]] == [
+        ("extra_forbidden", ["body", "staffing", 0, "skills", 0, "unexpected"]),
+        ("greater_than_equal", ["body", "staffing", 0, "salary_grades", "minimum"]),
+    ]
+
+    updated = client.put(path, headers=headers, json={**payload, "version": 1, "staffing": [{
+        **role, "headcount": 6, "salary_grades": {**role["salary_grades"], "preferred": 8},
+    }]})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["version"] == 2
+    assert updated.json()["staffing"][0]["salary_grades"]["preferred"] == 8
+    legacy = client.put(path, headers=headers, json={**brief, "version": 2, "staffing": [legacy_role]})
+    assert legacy.status_code == 200, legacy.text
+    assert legacy.json()["version"] == 3
+    assert legacy.json()["staffing"][0]["skills"] == role["skills"]
+    assert legacy.json()["staffing"][0]["salary_grades"]["preferred"] == 8
+    legacy_created = client.post("/manager/projects", headers=headers, json={**brief, "staffing": [legacy_role]})
+    assert legacy_created.status_code == 201, legacy_created.text
+    assert "salary_grades" not in legacy_created.json()["staffing"][0]
+
+
+def test_planning_values_validate_round_trip_and_survive_legacy_edits(client, accounts, brief):
+    headers = accounts[0][0]
+    project_budget = {"amount": "125000.50", "currency": "PHP", "unit": "total"}
+    role_budget = {"amount": "45000.00", "currency": "PHP", "unit": "monthly"}
+    grades = {"minimum": 10, "maximum": 14, "preferred": 12}
+    role = {**brief["staffing"][0], "budget": role_budget, "salary_grades": grades}
+    payload = {**brief, "budget": project_budget, "staffing": [role]}
+
+    for invalid in (
+        {**payload, "budget": {**project_budget, "amount": "1.234"}},
+        {**payload, "staffing": [{**role, "salary_grades": {**grades, "preferred": 15}}]},
+    ):
+        assert client.post("/manager/projects", headers=headers, json=invalid).status_code == 422
+    created = client.post("/manager/projects", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    project = created.json()
+    assert project["budget"] == project_budget
+    assert project["staffing"] == [role]
+    path = f'/manager/projects/{project["id"]}'
+    edited = client.put(path, headers=headers, json={**brief, "version": 1})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["budget"] == project_budget
+    assert edited.json()["staffing"] == [role]
+    cleared = client.put(path, headers=headers, json={
+        **brief, "version": 2, "budget": None,
+        "staffing": [{**brief["staffing"][0], "budget": None, "salary_grades": None}],
+    })
+    assert cleared.status_code == 200, cleared.text
+    assert "budget" not in cleared.json()
+    assert cleared.json()["staffing"] == brief["staffing"]
+
+
+def test_role_skills_round_trip_and_legacy_update(client, accounts, brief):
+    headers = accounts[0][0]
+    role = brief["staffing"][0]
+    skill = {**brief["skills"][0], "priority": "secondary", "minimum_years": 2.5}
+    staffing = [{**role, "skills": [skill]}, {**role, "role": "QA", "skills": []}]
+    for invalid in ([skill, skill], [{**skill, "skill_id": 2147483647}]):
+        assert client.post("/manager/projects", headers=headers, json={
+            **brief, "staffing": [{**role, "skills": invalid}],
+        }).status_code == 422
+    created = client.post("/manager/projects", headers=headers, json={**brief, "staffing": staffing})
+    assert created.status_code == 201, created.text
+    project = created.json()
+    assert project["staffing"] == staffing
+    assert client.get("/manager/projects", headers=headers).json()[0]["staffing"] == staffing
+
+    path = f'/manager/projects/{project["id"]}'
+    updated = client.put(path, headers=headers, json={**brief, "version": 1, "staffing": [
+        {**role, "role": "QA", "headcount": 3}, {**role, "headcount": 4},
+    ]})
+    assert updated.status_code == 200, updated.text
+    assert [item["skills"] for item in updated.json()["staffing"]] == [[], [skill]]
+    cleared = client.put(path, headers=headers, json={**brief, "version": 2, "staffing": [
+        {**role, "skills": []},
+    ]})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["staffing"][0]["skills"] == []
+
+
 @pytest.mark.parametrize("method,path", [("get", "/manager/projects"), ("post", "/manager/projects"), ("put", "/manager/projects/1")])
 def test_manager_access_required(client, accounts, brief, method, path):
     kwargs = {} if method == "get" else {"json": {**brief, **({"version": 1} if method == "put" else {})}}
@@ -300,3 +403,235 @@ def test_failure_between_project_and_brief_writes_rolls_back_version(client, acc
         client.put(f'/manager/projects/{created["id"]}', headers=headers,
                    json={**brief, "version": 1, "name": "Must roll back"})
     assert client.get("/manager/projects", headers=headers).json() == [created]
+
+
+# Projection tests deliberately use the API and inspect independent normalized
+# rows, including metadata which cannot round-trip through the public contract.
+from app.shared.models import (
+    OfficeLocation, ProjectCriticalPeriod, ProjectSkillRequirement, ProjectStaffingRequirement,
+)
+
+
+def projection_snapshot(db):
+    models = (Project, ManagerProjectBrief, ProjectSkillRequirement,
+              ProjectStaffingRequirement, ProjectCriticalPeriod, Employee, EmployeeProject)
+    return {model.__tablename__: [dict(row) for row in db.execute(
+        select(model.__table__).order_by(*model.__table__.primary_key.columns)).mappings()]
+        for model in models}
+
+
+def test_normalized_create_preserves_contract(client, accounts, brief, db_session):
+    response = client.post('/manager/projects', headers=accounts[0][0], json=brief)
+    assert response.status_code == 201
+    saved = response.json()
+    assert set(saved) == set(brief) | {'id', 'created_by', 'version'}
+    project = db_session.get(Project, saved['id'])
+    assert (project.manager_id, project.status, project.work_arrangement) == (accounts[0][1].id, 'INCOMING', 'HYBRID')
+    assert project.office_location_id is None  # free text never guesses an office
+    skill = db_session.scalar(select(ProjectSkillRequirement).where(ProjectSkillRequirement.project_id == project.id))
+    staff = db_session.scalar(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id == project.id))
+    period = db_session.scalar(select(ProjectCriticalPeriod).where(ProjectCriticalPeriod.project_id == project.id))
+    assert (skill.skill_id, skill.priority, skill.min_proficiency) == (brief['skills'][0]['skill_id'], 'MANDATORY', 'Advanced')
+    assert (staff.role_name, staff.seniority, staff.headcount) == ('Engineer', 'SENIOR', 2)
+    assert (period.label, period.importance) == ('Launch', 'CRITICAL')
+
+
+@pytest.mark.parametrize('status,expected', [('Draft','INCOMING'), ('Planning','INCOMING'), ('Active','ACTIVE'), ('Completed','COMPLETED'), ('Cancelled','CANCELLED')])
+def test_status_projection(client, accounts, brief, db_session, status, expected):
+    saved = client.post('/manager/projects', headers=accounts[0][0], json={**brief, 'status':status}).json()
+    assert db_session.get(Project, saved['id']).status == expected
+
+
+@pytest.mark.parametrize('seniority,expected', [('Any',None),('Junior','JUNIOR'),('Mid-level','MID'),('Senior','SENIOR'),('Lead','LEAD')])
+def test_seniority_projection(client, accounts, brief, db_session, seniority, expected):
+    payload = {**brief, 'staffing':[{'role':'Engineer','headcount':1,'seniority':seniority}]}
+    saved = client.post('/manager/projects', headers=accounts[0][0], json=payload).json()
+    assert db_session.scalar(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id == saved['id'])).seniority == expected
+
+
+def test_update_preserves_ids_metadata_and_omitted_collections(client, accounts, brief, db_session):
+    h = accounts[0][0]
+    saved = client.post('/manager/projects', headers=h, json=brief).json()
+    skill = db_session.scalar(select(ProjectSkillRequirement).where(ProjectSkillRequirement.project_id == saved['id']))
+    staff = db_session.scalar(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id == saved['id']))
+    period = db_session.scalar(select(ProjectCriticalPeriod).where(ProjectCriticalPeriod.project_id == saved['id']))
+    ids = (skill.id, staff.id, period.id)
+    skill.min_years_experience = 7.5
+    skill.priority = 'REQUIRED'  # accepted legacy mandatory synonym
+    staff.notes = 'Keep private planning note'
+    db_session.commit()
+    payload = {k:v for k,v in brief.items() if k not in ('skills','staffing','critical_periods')}
+    response = client.put(f"/manager/projects/{saved['id']}", headers=h, json={**payload,'version':1,'name':'Renamed'})
+    assert response.status_code == 200, response.text
+    assert response.json()['skills'] == brief['skills']
+    assert response.json()['staffing'] == brief['staffing']
+    assert response.json()['critical_periods'] == brief['critical_periods']
+    assert (skill.id,staff.id,period.id) == ids
+    db_session.refresh(skill); db_session.refresh(staff)
+    assert skill.min_years_experience == 7.5 and skill.priority == 'MANDATORY'
+    assert staff.notes == 'Keep private planning note'
+    response = client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':2,
+        'skills':[{**brief['skills'][0],'priority':'secondary','proficiency':'Expert'}],
+        'staffing':[{'role':'Senior engineer','seniority':'Lead','headcount':3}],
+        'critical_periods':[{**brief['critical_periods'][0],'name':'Release','importance':'important'}]})
+    assert response.status_code == 200, response.text
+    db_session.refresh(skill); db_session.refresh(staff); db_session.refresh(period)
+    assert (skill.id,staff.id,period.id) == ids
+    assert skill.priority == 'PREFERRED' and skill.min_proficiency == 'Expert' and skill.min_years_experience == 7.5
+    assert staff.role_name == 'Senior engineer' and staff.notes == 'Keep private planning note'
+    assert period.label == 'Release' and period.importance == 'IMPORTANT'
+
+
+def test_clear_and_remove_requirements_leave_other_records_untouched(client, accounts, brief, db_session):
+    h = accounts[0][0]
+    other = client.post('/manager/projects',headers=accounts[1][0],json=brief).json()
+    employee_project = client.post('/projects/me',headers=h,json={'name':'Independent experience','start_date':'2026-01-01','role':'Developer'}).json()
+    saved = client.post('/manager/projects',headers=h,json={**brief,'staffing':brief['staffing']+[{'role':'Tester','headcount':1}]}).json()
+    before = projection_snapshot(db_session)
+    response = client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1})
+    assert response.status_code == 200
+    assert db_session.scalars(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id == saved['id'])).one().role_name == 'Engineer'
+    response = client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':2,'skills':[],'staffing':[],'critical_periods':[]})
+    assert response.status_code == 200
+    for model in (ProjectSkillRequirement,ProjectStaffingRequirement,ProjectCriticalPeriod):
+        assert db_session.scalar(select(func.count()).select_from(model).where(model.project_id == saved['id'])) == 0
+    assert client.get('/manager/projects',headers=accounts[1][0]).json() == [other]
+    after = projection_snapshot(db_session)
+    assert before['employees'] == after['employees'] and before['employee_projects'] == after['employee_projects']
+    assert next(x for x in before['projects'] if x['id']==employee_project['project_id']) == next(x for x in after['projects'] if x['id']==employee_project['project_id'])
+
+
+@pytest.mark.parametrize('collection', ['staffing','critical_periods'])
+def test_duplicate_input_rejected_atomically(client, accounts, brief, db_session, collection):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    before=projection_snapshot(db_session)
+    response=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1,collection:brief[collection]*2})
+    assert response.status_code==422
+    assert projection_snapshot(db_session)==before
+
+
+def test_duplicate_normalized_rows_and_ambiguous_renames_rejected(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    db_session.add(ProjectStaffingRequirement(project_id=saved['id'],role_name='Engineer',headcount=8,notes='Do not destroy'))
+    db_session.commit()
+    before=projection_snapshot(db_session)
+    response=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1})
+    assert response.status_code==422
+    assert projection_snapshot(db_session)==before
+
+
+@pytest.mark.parametrize('stage', ['skills','staffing','critical_periods','commit'])
+def test_projection_failure_rolls_back_all_records(client, accounts, brief, db_session, monkeypatch, stage):
+    import app.modules.manager.service as service
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    before=projection_snapshot(db_session)
+    original=service.reconcile
+    def fail_after_write(db,project_id,model,*args):
+        result=original(db,project_id,model,*args)
+        if model is service.COLLECTIONS.get(stage):
+            raise RuntimeError('Injected projection failure')
+        return result
+    monkeypatch.setattr(service,'reconcile',fail_after_write)
+    if stage=='commit':
+        monkeypatch.setattr(db_session,'commit',lambda: (_ for _ in ()).throw(RuntimeError('Injected projection failure')))
+    with pytest.raises(RuntimeError,match='Injected projection failure'):
+        client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1,'name':'Rollback',
+            'skills':[],'staffing':[],'critical_periods':[]})
+    assert projection_snapshot(db_session)==before
+
+
+def test_stale_update_never_enters_projection_service(client, accounts, brief, db_session, monkeypatch):
+    import app.modules.manager.service as service
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    before=projection_snapshot(db_session)
+    monkeypatch.setattr(service,'synchronize',lambda *a: pytest.fail('Stale request touched child records'))
+    assert client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':999}).status_code==409
+    assert projection_snapshot(db_session)==before
+
+
+def test_office_association_only_preserved_when_compatible(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    office=OfficeLocation(code='AUDIT',name='Manila office',city='Manila')
+    db_session.add(office); db_session.flush()
+    project=db_session.get(Project,saved['id']); project.office_location_id=office.id
+    db_session.commit()
+    assert client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1}).status_code==200
+    db_session.refresh(project); assert project.office_location_id==office.id
+    assert client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':2,'location':'Cebu'}).status_code==200
+    db_session.refresh(project); assert project.office_location_id is None
+
+
+def test_preserved_milestones_revalidated_when_dates_change(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    before=projection_snapshot(db_session)
+    payload={k:v for k,v in brief.items() if k!='critical_periods'}
+    r=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**payload,'version':1,'end_date':'2027-01-01'})
+    assert r.status_code==422
+    assert projection_snapshot(db_session)==before
+
+
+def test_150_character_role_and_label_contract(client, accounts, brief, db_session):
+    payload={**brief,'staffing':[{'role':'R'*150,'headcount':1}],
+             'critical_periods':[{**brief['critical_periods'][0],'name':'M'*150}]}
+    r=client.post('/manager/projects',headers=accounts[0][0],json=payload)
+    assert r.status_code==201, r.text
+    assert r.json()['staffing']==[{'role':'R'*150,'headcount':1,'seniority':'Any'}]
+
+
+def test_multiple_renames_rejected_and_reordering_preserves_ids(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    payload={**brief,'staffing':[{'role':'Engineer','headcount':1},{'role':'Tester','headcount':2}]}
+    saved=client.post('/manager/projects',headers=h,json=payload).json()
+    rows=db_session.scalars(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id==saved['id'])).all()
+    ids={x.role_name:x.id for x in rows}
+    response=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**payload,'version':1,'staffing':list(reversed(payload['staffing']))})
+    assert response.status_code==200
+    assert {x.role_name:x.id for x in db_session.scalars(select(ProjectStaffingRequirement).where(ProjectStaffingRequirement.project_id==saved['id']))}==ids
+    before=projection_snapshot(db_session)
+    response=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**payload,'version':2,'staffing':[{'role':'Architect','headcount':1},{'role':'QA','headcount':2}]})
+    assert response.status_code==422
+    assert projection_snapshot(db_session)==before
+
+
+def test_skill_replacement_does_not_transfer_minimum_experience(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    old=db_session.scalar(select(ProjectSkillRequirement).where(ProjectSkillRequirement.project_id==saved['id']))
+    old.min_years_experience=8
+    new=Skill(name='Replacement skill',category='Testing'); db_session.add(new); db_session.commit()
+    r=client.put(f"/manager/projects/{saved['id']}",headers=h,json={**brief,'version':1,'skills':[{'skill_id':new.id}]})
+    assert r.status_code==200, r.text
+    row=db_session.scalar(select(ProjectSkillRequirement).where(ProjectSkillRequirement.project_id==saved['id']))
+    assert row.id!=old.id and row.skill_id==new.id and row.min_years_experience is None
+
+
+def test_missing_legacy_json_collection_does_not_delete_hidden_rows(client, accounts, brief, db_session):
+    h=accounts[0][0]
+    saved=client.post('/manager/projects',headers=h,json=brief).json()
+    stored=db_session.get(ManagerProjectBrief,saved['id'])
+    stored.details={k:v for k,v in stored.details.items() if k!='staffing'}; db_session.commit()
+    before=projection_snapshot(db_session)
+    payload={k:v for k,v in brief.items() if k!='staffing'}
+    assert client.put(f"/manager/projects/{saved['id']}",headers=h,json={**payload,'version':1}).status_code==422
+    assert projection_snapshot(db_session)==before
+
+
+def test_create_projection_failure_leaves_no_partial_records(client, accounts, brief, db_session, monkeypatch):
+    import app.modules.manager.service as service
+    db_session.commit()
+    before=projection_snapshot(db_session)
+    original=service.reconcile
+    def fail(db,project_id,model,*args):
+        original(db,project_id,model,*args)
+        if model is ProjectStaffingRequirement:
+            raise RuntimeError('Create projection failure')
+    monkeypatch.setattr(service,'reconcile',fail)
+    with pytest.raises(RuntimeError,match='Create projection failure'):
+        client.post('/manager/projects',headers=accounts[0][0],json=brief)
+    assert projection_snapshot(db_session)==before

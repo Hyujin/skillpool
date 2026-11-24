@@ -1,7 +1,7 @@
 ﻿
 """
 Module: auth.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Employee registration and password hashing.
 Revision History:
     2026-11-10 | Initial creation | Add development registration API | Eugene  Cortes

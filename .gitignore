@@ -219,7 +219,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# [START] TEYVATCORE: Project-specific exclusions
+# [START] SKILLPOOL: Project-specific exclusions
 
 # PostgreSQL backups
 /backups/
@@ -242,9 +242,16 @@ frontend/dist/
 # Keep private project documentation and SQL scripts local
 *.sql
 !/backend/migrations/001_project_version.sql
+!/backend/migrations/002_manager_requirement_projections.sql
+!/backend/migrations/003_analyst_conversation_store.sql
+!/backend/migrations/004_workforce_schema.sql
+!/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md
 
 # [END] LOCAL-PROJECT-DOCUMENTS
 
-# [END] TEYVATCORE
+# [END] SKILLPOOL
+
+# Local visual-review artifacts (may contain demo application data)
+/frontend/screenshots/

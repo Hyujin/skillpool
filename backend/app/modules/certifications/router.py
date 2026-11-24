@@ -1,7 +1,7 @@
 ﻿
 """
 Module: certifications.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Authenticated employee certifications API.
 Revision History:
     2026-11-11 | Initial creation | Add certifications CRUD endpoints | Eugene Cortes

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import MetaData, create_engine, event, inspect, select, text
 from sqlalchemy.orm import Session
 
-from app.shared.models import Base, Employee, ManagerProjectBrief, Project
+from app.shared.models import Base, Employee, ManagerProjectBrief, Project, ProjectStaffingRequirement
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def _update_worker(url, employee_id, project_id, payload, barrier, results):
 
     @event.listens_for(engine, "before_cursor_execute")
     def synchronize_updates(connection, cursor, statement, parameters, context, executemany):
-        if statement.startswith("UPDATE projects SET"):
+        if statement.startswith("UPDATE projects SET") and "projects.version =" in statement:
             barrier.wait(timeout=15)
 
     def own_session():
@@ -103,6 +103,13 @@ def test_independent_processes_cannot_overwrite_same_version(disposable_server):
             assert saved.version == 2
             assert saved.name == saved.description == winner["name"]
             assert brief.details["staffing"][0]["role"] == winner["name"]
+            requirements = session.scalars(select(ProjectStaffingRequirement).where(
+                ProjectStaffingRequirement.project_id == project_id)).all()
+            assert len(requirements) == 1
+            assert requirements[0].role_name == winner["name"]
+            assert requirements[0].headcount == 1
+            assert saved.manager_id == owner_id
+            assert saved.status == "INCOMING" and saved.work_arrangement == "REMOTE"
     finally:
         for worker in workers:
             if worker.is_alive():

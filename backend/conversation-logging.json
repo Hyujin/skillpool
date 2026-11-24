@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "formatters": {
+    "plain": {"format": "%(message)s"},
+    "application": {"format": "%(levelname)s %(name)s %(message)s"}
+  },
+  "handlers": {
+    "application": {"class": "logging.StreamHandler", "formatter": "application", "stream": "ext://sys.stderr"},
+    "conversation": {"class": "logging.StreamHandler", "formatter": "plain", "stream": "ext://sys.stdout"}
+  },
+  "loggers": {
+    "app.modules.manager.postgres_conversation_store": {
+      "handlers": ["conversation"], "level": "INFO", "propagate": false
+    }
+  },
+  "root": {"handlers": ["application"], "level": "INFO"}
+}

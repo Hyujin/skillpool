@@ -1,6 +1,6 @@
 /**
  * Module: ProjectExperienceOverview.tsx
- * Project: TeyvatCore
+ * Project: SkillPool
  * Description: Display authenticated employee project experience.
  * Revision History:
  *   2026-11-11 | Initial creation | Connect project experience to FastAPI

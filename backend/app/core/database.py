@@ -1,7 +1,7 @@
 
 """
 Module: database.py
-Project: TeyvatCore
+Project: SkillPool
 Description: PostgreSQL database connection configuration.
 Revision History:
     2026-11-10 | Initial creation | Configure SQLAlchemy connection | Eugene  Cortes
@@ -16,22 +16,21 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
 # [START] DB-001: Load database configuration
-# [START] DB-001: Load database configuration
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(PROJECT_ROOT / ".env")
 
 DATABASE_URL = URL.create(
     drivername="postgresql+psycopg",
-    username="portal_user",
+    username=os.getenv("SKILLPOOL_POSTGRES_USER", "portal_user"),
     password=os.environ["POSTGRES_PASSWORD"],
-    host="127.0.0.1",
-    port=5433,
-    database="teyvatcore",
+    host=os.getenv("SKILLPOOL_POSTGRES_HOST", "127.0.0.1"),
+    port=int(os.getenv("SKILLPOOL_POSTGRES_PORT", "5433")),
+    database=os.getenv("SKILLPOOL_POSTGRES_DATABASE", "teyvatcore"),
 )
 # [END] DB-001
 
 # [START] DB-002: Initialize database engine
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, hide_parameters=True)
 
 SessionLocal = sessionmaker(
     bind=engine,

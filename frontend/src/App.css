@@ -122,7 +122,7 @@
 
 @media (max-width: 650px) {
   .dashboard-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -281,6 +281,11 @@
 
 .skills-panel-header {
   margin-bottom: 18px;
+}
+
+/* Skill names and action groups must not impose a minimum card width. */
+.dashboard-panel .skills-item-header {
+  flex-wrap: wrap;
 }
 
 .skills-panel-header h3 {

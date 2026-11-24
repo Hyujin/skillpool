@@ -1,3 +1,4 @@
+import { APP_NAME } from "../appIdentity";
 
 import { useNavigate } from "react-router-dom";
 import SkillsOverview from "../components/SkillsOverview";
@@ -9,7 +10,7 @@ function SkillsPage() {
   return (
     <main className="dashboard-page">
       <header className="dashboard-header">
-        <h1>TeyvatCore</h1>
+        <h1>{APP_NAME}</h1>
         <button
           type="button"
           onClick={() => navigate("/dashboard")}

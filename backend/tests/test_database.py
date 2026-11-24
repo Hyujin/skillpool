@@ -29,7 +29,7 @@ def test_database_transaction_rollback(db_session):
     db_session.execute(
         text(
             "INSERT INTO pytest_rollback_check (id, name) "
-            "VALUES (1, 'TeyvatCore Test')"
+            "VALUES (1, 'SkillPool Test')"
         )
     )
 
@@ -39,7 +39,7 @@ def test_database_transaction_rollback(db_session):
         text("SELECT name FROM pytest_rollback_check WHERE id = 1")
     )
 
-    assert result == "TeyvatCore Test"
+    assert result == "SkillPool Test"
 
 # [END] DAY6-STEP49B
 
@@ -82,7 +82,7 @@ def test_rollback_01_insert_employee(db_session):
                 (email, full_name, hashed_password, role, is_active)
             VALUES
                 (
-                    'pytest-rollback@teyvatcore.test',
+                    'pytest-rollback@skillpool.test',
                     'Rollback Test Employee',
                     'not-a-real-password-hash',
                     'employee',
@@ -97,7 +97,7 @@ def test_rollback_01_insert_employee(db_session):
         text("""
             SELECT COUNT(*)
             FROM employees
-            WHERE email = 'pytest-rollback@teyvatcore.test'
+            WHERE email = 'pytest-rollback@skillpool.test'
         """)
     )
 
@@ -112,7 +112,7 @@ def test_rollback_02_employee_does_not_exist(test_database):
             text("""
                 SELECT COUNT(*)
                 FROM employees
-                WHERE email = 'pytest-rollback@teyvatcore.test'
+                WHERE email = 'pytest-rollback@skillpool.test'
             """)
         )
 

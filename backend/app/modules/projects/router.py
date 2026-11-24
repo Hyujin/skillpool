@@ -1,7 +1,7 @@
 ﻿
 """
 Module: projects.py
-Project: TeyvatCore
+Project: SkillPool
 Description: Authenticated employee project experience API.
 Revision History:
     2026-11-11 | Initial creation | Add project experience retrieval

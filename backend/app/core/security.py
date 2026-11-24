@@ -1,7 +1,7 @@
 
 """
 Module: security.py
-Project: TeyvatCore
+Project: SkillPool
 Description: JWT access token creation and verification.
 Revision History:
     2026-11-10 | Initial creation | Implement JWT utilities | Eugene  Cortes

@@ -18,6 +18,24 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("Manager authentication and routing", () => {
+  it("restores a legacy browser session through the SkillPool compatibility adapter", async () => {
+    sessionStorage.setItem("teyvatcore_access_token", "legacy-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(employee)));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Manager dashboard" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBe("legacy-session");
+    expect(sessionStorage.getItem("teyvatcore_access_token")).toBeNull();
+  });
+
+  it("clears a rejected legacy session without leaving an authenticated SkillPool session", async () => {
+    sessionStorage.setItem("teyvatcore_access_token", "expired-legacy-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ detail: "Expired token" }, 401)));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
+    expect(sessionStorage.getItem("teyvatcore_access_token")).toBeNull();
+  });
+
   it("redirects visitors without a session to login", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -28,7 +46,7 @@ describe("Manager authentication and routing", () => {
   });
 
   it.each(["manager", "MANAGER", "admin", "ADMIN"])("restores a %s session into the Manager workspace", async role => {
-    sessionStorage.setItem("teyvatcore_access_token", "test-session");
+    sessionStorage.setItem("skillpool_access_token", "test-session");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role })));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Manager dashboard" })).toBeInTheDocument();
@@ -36,7 +54,7 @@ describe("Manager authentication and routing", () => {
   });
 
   it("redirects an employee away from a direct Manager URL", async () => {
-    sessionStorage.setItem("teyvatcore_access_token", "employee-session");
+    sessionStorage.setItem("skillpool_access_token", "employee-session");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "employee" })));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Employee dashboard" })).toBeInTheDocument();
@@ -45,11 +63,11 @@ describe("Manager authentication and routing", () => {
   });
 
   it("clears a rejected session and returns to login", async () => {
-    sessionStorage.setItem("teyvatcore_access_token", "expired-session");
+    sessionStorage.setItem("skillpool_access_token", "expired-session");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ detail: "Expired token" }, 401)));
     render(<App />);
     expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
-    expect(sessionStorage.getItem("teyvatcore_access_token")).toBeNull();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 
   it.each(["manager", "employee"])("sends a newly authenticated %s to the correct dashboard", async role => {
@@ -62,7 +80,7 @@ describe("Manager authentication and routing", () => {
     await user.type(screen.getByLabelText("Password", { exact: true }), "ExamplePassword123!");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
     await waitFor(() => expect(window.location.pathname).toBe(role === "manager" ? "/manager" : "/dashboard"));
-    expect(sessionStorage.getItem("teyvatcore_access_token")).toBe("new-session");
+    expect(sessionStorage.getItem("skillpool_access_token")).toBe("new-session");
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/auth/login", expect.objectContaining({ method: "POST" }));
   });
 });

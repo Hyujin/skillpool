@@ -1,6 +1,6 @@
 """
 Module: app/main.py
-Project: TeyvatCore
+Project: SkillPool
 Description: FastAPI application entry point and router registration.
 """
 
@@ -33,9 +33,9 @@ from app.modules.manager.router import router as manager_router
 
 
 app = FastAPI(
-    title="TeyvatCore API",
+    title="SkillPool API",
     version="0.1.0",
-    description="Employee skills, project staffing, and HR management API.",
+    description="Workforce skills management and AI-assisted project staffing platform",
 )
 
 # [END] APP-001
@@ -74,6 +74,6 @@ app.add_middleware(
 @app.get("/")
 async def read_root():
     """Return a basic API status message."""
-    return {"message": "Hello from FastAPI!"}
+    return {"message": "SkillPool API is running"}
 
 # [END] API-001
