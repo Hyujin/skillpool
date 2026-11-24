@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 
 class RefinementSkill(BaseModel):
@@ -90,6 +90,9 @@ class EligibilityDiagnostics(BaseModel):
 
 
 class RecommendationResponse(BaseModel):
+    # Internal only. Retain the already-evaluated rows without validating every
+    # omitted candidate unless a manager actually asks about one.
+    _omitted: dict[int, dict] = PrivateAttr(default_factory=dict)
     project_id: int
     project_version: int
     generated_at: datetime

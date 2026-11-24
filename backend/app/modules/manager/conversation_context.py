@@ -4,6 +4,8 @@ import re
 from typing import Literal
 from uuid import UUID
 
+from app.modules.manager.execution_validation import NEGATED_TRAINING, plan
+
 Claim = Literal["eligibility_count", "mandatory_gap", "other_blockers", "candidate_requirements", "schedule"]
 CandidateOperation = Literal["candidate_requirements", "schedule", "training_priorities"]
 
@@ -84,7 +86,7 @@ class ContextualAnswer:
     topic: str
     employee_id: int | None = None
     skill_id: int | None = None
-    pending_candidate_operation: CandidateOperation | None = None
+    pending_candidate_operation: CandidateOperation | Literal["comparison"] | None = None
     comparison: ComparisonSubject | None = None
     candidate_options: tuple[int, ...] = ()
 
@@ -101,11 +103,12 @@ PERSON_QUESTION = re.compile(
 CONDITIONAL_PERSON = re.compile(
     r"\b(?:would|could)(?:n['’]t)?\s+([^?.!]+?)\s+(?:work out|be a (?:good|poor) fit)\b", re.I,
 )
-POSSESSIVE_PERSON = re.compile(r"\b(?:for|about|explain|summarize|show(?: me)?)\s+([^?.!]+?)['’]s\s+"
-                               r"(?:skills?|gaps?|matches?)\b", re.I)
+POSSESSIVE_PERSON = re.compile(r"\b(?:for|about|explain|summarize|assess|describe|outline|show(?: me)?)\s+([^?.!]+?)['’]s\s+"
+                               r"(?:role\s+)?(?:skills?|gaps?|matches?|qualifications?)\b", re.I)
 SKILLS_PERSON = re.compile(r"\bskills?\s+([^?.!]+?)\s+(?:has|meets|matches|lacks)\b", re.I)
 GAP_PERSON = re.compile(r"\b(?:missing|unmet) with ([^?.!]+?)(?=\s+for (?:the|this) (?:project|role)\b|[?.!]|$)", re.I)
-TRAINING_PERSON = re.compile(r"\b(?:should|could|can)\s+([^?.!]+?)\s+(?:train|learn|upskill|practice)\b", re.I)
+TRAINING_PERSON = re.compile(r"\b(?:should|could|can|does)\s+([^?.!]+?)\s+(?:need to\s+)?"
+                             r"(?:train|learn|upskill|practice)\b", re.I)
 SCHEDULE_PERSON = re.compile(r"\b(?:for|about|is|show(?: me)?)\s+([^?.!]+?)['\u2019]s\s+"
                              r"(?:schedul\w*|capacity|availability|conflicts?|leave)\b", re.I)
 READINESS_PERSON = re.compile(r"\b(?:role[- ]readiness (?:brief|check)|readiness (?:brief|check)) "
@@ -113,10 +116,27 @@ READINESS_PERSON = re.compile(r"\b(?:role[- ]readiness (?:brief|check)|readiness
 PRONOUN = re.compile(r"^(?:it|they|them|he|him|she|her|this|that|the)\b", re.I)
 CANDIDATE_INTENT = re.compile(r"\b(?:skills?|match(?:es)?|meet(?:s)?|miss(?:es|ing)?|lack(?:s|ing)?|"
                               r"qualif\w*|requirements?|know(?:s)?)\b", re.I)
-PERSON_ANAPHOR = re.compile(r"\b(?:she|her|he|him|they|them|this candidate|that candidate)\b", re.I)
+REQUIREMENTS_REQUEST = re.compile(
+    r"(?:^|[?!.])\s*(?:(?:and|so)\s+)?(?:what|which|how (?:well|closely)|does|did|is|was|might|may|assess|explain|show|"
+    r"why\b[^?!.]*\b(?:fit|match\w*|qualif\w*|eligib\w*|miss\w*|lack\w*)|"
+    r"(?:can|could|would)(?:n['\u2019]t)? (?:you (?:check|explain|show|outline|describe|summarize|assess|walk me through|tell me)|(?!(?:you|we)\b)\S+))\b", re.I,
+)
+PERSON_ANAPHOR = re.compile(r"\b(?:she|her|he|him|his|they|them|their|this candidate|that candidate)\b", re.I)
 TRAINING = re.compile(r"\b(?:train(?:ing)?|upskill\w*|learn|practice|develop)\b", re.I)
 CANDIDATE_SCHEDULE = re.compile(r"\b(?:capacity|availability|schedul\w*|allocation)\b", re.I)
+CAPACITY_LANGUAGE = re.compile(
+    r"\b(?:workload|bandwidth|calendar|work(?:ing)? window)\b|"
+    r"\b(?:time|room)\b.*\b(?:spare|staff|project|assignment)\b|\bcommit to (?:this|the) (?:role|project)\b",
+    re.I,
+)
 NAME_REPAIR = re.compile(r"^(?:i mean|i meant|the candidate is|what about|how about)\s+", re.I)
+
+
+def candidate_requirements_requested(question):
+    return bool(CONDITIONAL_PERSON.search(question) or (
+        REQUIREMENTS_REQUEST.search(question)
+        and (CANDIDATE_INTENT.search(question) or re.search(r"\b(?:fit|eligib\w*|qualifications?)\b", question, re.I))
+    ))
 
 
 def ranked_gaps(result):
@@ -214,19 +234,19 @@ def claim_answer(question, result, previous):
     if re.match(r"\s*what about\b", question, re.I):
         options = cohort_claim_options(question, result, previous)
         if options is not None:
-            return resolve_claim(options[0], result, previous) if options else clarify_claim(previous)
+            return plan_claim(options[0], result, previous) if options else clarify_claim(previous)
     if "other_blockers" in previous.claims and other:
         options = cohort_claim_options(question, result, previous)
         if options is not None:
-            return resolve_claim(options[0], result, previous) if options else clarify_claim(previous)
-        return resolve_claim("other_blockers", result, previous)
+            return plan_claim(options[0], result, previous) if options else clarify_claim(previous)
+        return plan_claim("other_blockers", result, previous)
     if (len(previous.claims) > 1 and GROUP_ELIGIBILITY.search(question)
             and not claim_followup(question)):
         return clarify_claim(previous)
     if explain and previous.claims:
         if len(previous.claims) != 1:
             return clarify_claim(previous)
-        return resolve_claim(previous.claims[0], result, previous)
+        return plan_claim(previous.claims[0], result, previous)
     return None
 
 
@@ -272,8 +292,9 @@ def resolve_claim(claim: Claim, result, previous):
                                sorted(categories.items(), key=lambda item: (-item[1], item[0]))) + ".")
         return ContextualAnswer("answered", summary, ["An employee can appear in more than one category."],
                                 "other_blockers", skill_id=previous.skill_id)
-    candidate = next((person for person in result.candidates + result.near_matches
-                      if person.employee_id == previous.employee_id), None)
+    from app.modules.manager.retrieval import evaluated_candidate
+
+    candidate = evaluated_candidate(result, previous.employee_id)
     if claim == "candidate_requirements":
         return candidate_answer(candidate, concise=True) if candidate else clarify_claim(previous)
     if claim == "schedule":
@@ -298,13 +319,13 @@ def resolve_claim(claim: Claim, result, previous):
 
 def candidate_references(question, result):
     """Return whether a person was referenced and the matching authorized candidates."""
+    from app.modules.manager.retrieval import evaluated_candidate, evaluated_matches, interpreted_candidate_name
+
     candidates = result.candidates + result.near_matches
     aliases = re.findall(r"\bC(\d{2,})\b", question, flags=re.I)
-    if aliases:
-        indexes = {int(alias) - 1 for alias in aliases}
-        if any(index < 0 or index >= len(candidates[:10]) for index in indexes):
-            return True, []
-        return True, [candidates[index] for index in sorted(indexes)]
+    indexes = dict.fromkeys(int(alias) - 1 for alias in aliases)
+    if any(index < 0 or index >= len(candidates[:10]) for index in indexes):
+        return True, []
     matches = list(PERSON_QUESTION.finditer(question))
     names = [next(group for group in match.groups() if group is not None) for match in matches]
     names.extend(POSSESSIVE_PERSON.findall(question))
@@ -315,15 +336,22 @@ def candidate_references(question, result):
     names.extend(READINESS_PERSON.findall(question))
     names.extend(CONDITIONAL_PERSON.findall(question))
     names = [name.strip() for name in names if not PRONOUN.match(name.strip())]
-    if not names:
-        return False, []
-    resolved = {}
+    if aliases and not names and (modal_name := interpreted_candidate_name(question)):
+        names.append(modal_name)
+    resolved = {candidates[index].employee_id: candidates[index] for index in indexes}
     for name in names:
-        matching = match_candidate_name(name, candidates)
-        if len(matching) != 1:
-            return True, matching
-        resolved[matching[0].employee_id] = matching[0]
-    return True, list(resolved.values())
+        exact = evaluated_matches(result, name)
+        references = [exact] if exact else [
+            evaluated_matches(result, part.strip()) for part in re.split(r"\s+(?:and|or)\s+|,\s*", name, flags=re.I)
+        ]
+        for matches in references:
+            if len(matches) != 1:
+                # A choice for one ambiguous name cannot stand in for a compound subject.
+                return True, [] if resolved or len(references) > 1 else [
+                    evaluated_candidate(result, employee) for employee in matches
+                ]
+            resolved[matches[0]] = evaluated_candidate(result, matches[0])
+    return bool(aliases or names), list(resolved.values())
 
 
 def match_candidate_name(name, candidates):
@@ -335,13 +363,17 @@ def match_candidate_name(name, candidates):
 
 
 def clarify_candidate(result, matches, operation: CandidateOperation):
+    if len(matches) > 1:
+        return plan("disambiguation", "candidate_requirements", result,
+                    render_candidate_choices, matches[:5], operation,
+                    subjects=tuple(row.employee_id for row in matches[:5]))
+    return render_candidate_choices(matches, operation)
+
+
+def render_candidate_choices(matches, operation: CandidateOperation):
     summary = "Which candidate do you mean? Use a unique shortlist name or candidate reference."
     if len(matches) > 1:
-        aliases = {row.employee_id: f"C{index:02}" for index, row in
-                   enumerate((result.candidates + result.near_matches)[:10], 1)}
-        options = [f"{row.display_name} ({aliases[row.employee_id]})" if row.employee_id in aliases
-                   else row.display_name for row in matches[:5]]
-        summary += " More than one candidate matches: " + "; ".join(options) + "."
+        summary += " More than one candidate matches."
     return ContextualAnswer("clarification", summary, [], "candidate_requirements",
                             pending_candidate_operation=operation,
                             candidate_options=tuple(row.employee_id for row in matches[:5]))
@@ -380,7 +412,27 @@ def answer_candidate_operation(operation, candidate, result, concise=False):
     return candidate_answer(candidate, concise)
 
 
+def plan_candidate(operation, candidate, result, concise=False):
+    return plan({"schedule": "capacity", "training_priorities": "training"}.get(operation, "requirements"),
+                operation, result, answer_candidate_operation, operation, candidate, result, concise,
+                subjects=(candidate.employee_id,))
+
+
+def plan_claim(claim, result, previous):
+    subjects = (previous.employee_id,) if previous.employee_id is not None else ()
+    cohort = ("mandatory_skills_met" if claim == "other_blockers" else "evaluated_pool") if not subjects else None
+    return plan("claim", previous.topic, result, resolve_claim, claim, result, previous,
+                subjects=subjects, cohort=cohort)
+
+
+def plan_gap(question, result, previous, concise=False):
+    return plan("blockers", "mandatory_skill_gaps", result, gap_answer, question, result, previous, concise,
+                cohort="evaluated_pool")
+
+
 def candidate_continuation(question, result, previous, pending, concise):
+    from app.modules.manager.retrieval import evaluated_candidate, evaluated_matches
+
     if READINESS_PERSON.search(question):
         return None
     referenced, matches = candidate_references(question, result)
@@ -392,14 +444,14 @@ def candidate_continuation(question, result, previous, pending, concise):
         return clarify_candidate(result, matches, pending or "candidate_requirements")
     bare_reference = not referenced and not pronoun and bool(re.fullmatch(r"[\w \-’'\[\]:]{1,100}", name))
     if bare_reference:
-        matches = match_candidate_name(name, result.candidates + result.near_matches)
+        matches = [evaluated_candidate(result, employee) for employee in evaluated_matches(result, name)]
         referenced = bool(matches) or bool(repair and repair[0].casefold().startswith("i "))
     candidate_context = previous and previous.scope == "candidate" and previous.employee_id is not None
-    if TRAINING.search(question) and (referenced or pronoun):
+    if TRAINING.search(NEGATED_TRAINING.sub("", question)) and (referenced or pronoun):
         operation = "training_priorities"
     elif CANDIDATE_SCHEDULE.search(question) and (referenced or pronoun):
         operation = "schedule"
-    elif CANDIDATE_INTENT.search(question) or CONDITIONAL_PERSON.search(question):
+    elif CONDITIONAL_PERSON.search(question) or (CANDIDATE_INTENT.search(question) and candidate_requirements_requested(question)):
         operation = "candidate_requirements"
     elif repair or bare_reference:
         operation = pending or (previous.topic if candidate_context and previous.topic in {"schedule", "training_priorities"}
@@ -408,13 +460,12 @@ def candidate_continuation(question, result, previous, pending, concise):
         return None
     if referenced:
         if len(matches) == 1:
-            return answer_candidate_operation(operation, matches[0], result, concise)
+            return plan_candidate(operation, matches[0], result, concise)
         return clarify_candidate(result, matches, operation)
     if pronoun and (pending or candidate_context or operation == "training_priorities"):
-        candidate = next((row for row in result.candidates + result.near_matches
-                          if candidate_context and row.employee_id == previous.employee_id), None)
+        candidate = evaluated_candidate(result, previous.employee_id) if candidate_context else None
         if candidate and not pending:
-            return answer_candidate_operation(operation, candidate, result, concise)
+            return plan_candidate(operation, candidate, result, concise)
         return clarify_candidate(result, [], pending or operation)
     if pending and bare_reference and not CANDIDATE_INTENT.search(question):
         # Preserve operation across explicit but unresolved name corrections.
@@ -511,7 +562,7 @@ def contextual_answer(question, result, previous, pending=None):
                           question, re.I)
     named_gap = any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", question, re.I)
                     for _, (name, _) in ranked_gaps(result)) if order or previous_gap_topic else False
-    candidate_request = CANDIDATE_INTENT.search(question)
+    candidate_request = CANDIDATE_INTENT.search(question) and candidate_requirements_requested(question)
     candidate = candidate_continuation(question, result, previous, pending, concise)
     if candidate:
         return candidate
@@ -521,11 +572,11 @@ def contextual_answer(question, result, previous, pending=None):
     action_request = re.search(r"\b(?:what|where) should (?:i|we)\b", question, re.I)
     if order and (named_gap or (explicit_gap_topic and gap_language)
                   or (previous_gap_topic and not new_topic and not action_request)):
-        return gap_answer(question, result, previous, concise)
+        return plan_gap(question, result, previous, concise)
     if previous_gap_topic and named_gap and not new_topic:
-        return gap_answer(question, result, previous, concise)
+        return plan_gap(question, result, previous, concise)
     if explicit_gap_topic and gap_language and not new_topic:
-        return gap_answer(question, result, None, concise)
+        return plan_gap(question, result, None, concise)
     if not new_topic:
         claim = claim_answer(question, result, previous)
         if claim:
@@ -537,9 +588,9 @@ def contextual_answer(question, result, previous, pending=None):
             candidate = next((person for person in result.candidates + result.near_matches
                               if person.employee_id == previous.employee_id), None)
             if candidate:
-                return candidate_answer(candidate, concise)
+                return plan_candidate("candidate_requirements", candidate, result, concise)
             return ContextualAnswer("clarification", "That candidate is outside the current shortlist. Choose a candidate from the current results.",
                                     [], "candidate_requirements")
         if previous_gap_topic and not short_followup:
-            return gap_answer(question, result, previous, concise)
+            return plan_gap(question, result, previous, concise)
     return None

@@ -197,6 +197,12 @@ def test_chat_continuity_reply_retry_and_access(analyst_api, monkeypatch):
     assert client.post(path, json=first).status_code == 401
     assert client.post(path, json=first, headers=headers(staff)).status_code == 403
     assert client.post(path, json=first, headers=headers(other)).status_code == 404
+    rejected = client.post(path, json=first, headers=headers(owner))
+    assert rejected.status_code == 200 and rejected.json()["status"] == "clarification"
+    assert not rejected.json()["details"] and "highest-ranked" not in rejected.json()["summary"]
+    assert not seen
+    assert client.post(path, json=first, headers=headers(owner)).json() == rejected.json()
+    first = {**first, "client_turn_id": str(uuid4()), "question": "Who is the closest match?"}
     response = client.post(path, json=first, headers=headers(owner))
     assert response.status_code == 200, response.text
     message = response.json()
@@ -234,8 +240,7 @@ def test_chat_continuity_reply_retry_and_access(analyst_api, monkeypatch):
     def select_retrieval(messages, schema):
         assert engine.pool.checkedout() == 0
         requests.append(json.loads(messages[1]["content"]))
-        return json.dumps(dict(intent="retrieval", operation="retrieve", subject_type="none", subject_reference="none",
-                               confidence="high", tool_request={"tool": "role_requirements"}))
+        return json.dumps({"option": "role_requirements"})
 
     use_fake_ai(monkeypatch, select_retrieval)
     monkeypatch.setattr("app.modules.manager.conversation.direct_tool", lambda *_: None)

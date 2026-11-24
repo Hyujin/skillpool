@@ -5,10 +5,13 @@ from typing import Protocol
 from uuid import UUID
 
 from app.modules.manager.conversation_context import (
-    AnalyticalContext, CANDIDATE_SCHEDULE, TRAINING, CandidateSubject, ComparisonSubject, ContextualAnswer,
+    AnalyticalContext, CandidateSubject, ComparisonSubject, ContextualAnswer,
     PendingQuestion, ScenarioSubject,
-    answer_candidate_operation, candidate_references,
+    plan_candidate, candidate_references,
 )
+from app.modules.manager.retrieval import COMPARISON_REASON, PAIR_REQUEST, evaluated_candidate, plan_pair
+
+from app.modules.manager.execution_validation import HISTORICAL_SCENARIO, THRESHOLD, analyze_question, named_reference_text, plan
 
 class TurnReference(Protocol):
     @property
@@ -36,9 +39,10 @@ class HistoryAnchor:
         return subject.allocation if isinstance(subject, ScenarioSubject) else None
 
 
-POSITION = re.compile(r"\b(?:(first|second) (?:candidate|person)|the (former|latter))\b", re.I)
+COMPARATIVE_REQUEST = re.compile(r"\b(?:compare|compared|comparing|versus|vs|relative to|between)\b|"
+                                 r"\bthan\s+(?!half\b)(?=[^\d.+\-\s])", re.I)
 PAIR = re.compile(r"\b(?:compar\w*|review)\b.*\b(?:those two|the same (?:pair|two)|that comparison)\b", re.I)
-SCENARIO = re.compile(r"\b(?:earlier|previous) (?:allocation|staffing) scenario\b", re.I)
+EARLIER_COMPARISON = re.compile(r"\b(?:earlier|previous|prior) (?:comparison|candidate pair)\b", re.I)
 EARLIER_CANDIDATE = re.compile(r"\b(?:earlier|previous) (?:candidate|person)\b", re.I)
 EARLIER_BLOCKERS = re.compile(r"\b(?:earlier|previous) (?:workforce |eligibility )?blockers\b", re.I)
 CHOICE = re.compile(r"(?:the\s+)?(?:option\s+)?(\d{1,2}|first|second|third|fourth|fifth)(?:\s+(?:comparison|scenario))?[?.! ]*", re.I)
@@ -49,23 +53,27 @@ class HistoryResolution:
     request: PendingQuestion
     source: TurnReference | None = None
     choices: tuple[TurnReference, ...] = ()
+    clarification: str | None = None
 
 
-def resolve_history(question, turns, baseline_identity, *, explicit=None, pending=None, result=None):
+def resolve_history(question, turns, baseline_identity, *, explicit=None, pending=None, result=None, contract=None):
     """Select one source, or return ordered choices. No staffing facts are read here."""
-    position = POSITION.search(question)
+    contract = contract or analyze_question(question)
+    position = contract.ordinals[0] if contract.ordinals else None
     choice = CHOICE.fullmatch(question.strip()) if pending and pending.message_ids else None
-    operation = "training_priorities" if TRAINING.search(question) else (
-        "schedule" if CANDIDATE_SCHEDULE.search(question) else "candidate_requirements"
+    operation = "training_priorities" if "training" in contract.objectives else (
+        "schedule" if "capacity" in contract.objectives else "candidate_requirements"
     )
+    comparative_position = position is not None and COMPARATIVE_REQUEST.search(THRESHOLD.sub("", question))
     if choice:
         request = pending
-    elif position:
-        word = (position.group(1) or position.group(2)).lower()
-        request = PendingQuestion(operation, position=int(word in {"second", "latter"}))
-    elif PAIR.search(question):
+    elif position is not None:
+        if position > 1:
+            return HistoryResolution(PendingQuestion(operation), clarification="This comparison has two candidates. Which one do you mean?")
+        request = PendingQuestion(operation, position=position)
+    elif PAIR.search(question) or COMPARISON_REASON.search(question) or EARLIER_COMPARISON.search(question):
         request = PendingQuestion("comparison")
-    elif SCENARIO.search(question):
+    elif HISTORICAL_SCENARIO.search(question):
         request = PendingQuestion("scenario")
     elif EARLIER_CANDIDATE.search(question):
         request = PendingQuestion(operation)
@@ -75,8 +83,8 @@ def resolve_history(question, turns, baseline_identity, *, explicit=None, pendin
         return None
 
     named_employee = None
-    if result is not None and position and not explicit and not re.search(r"\bC\d{2,}\b", question, re.I):
-        _, matches = candidate_references(question, result)
+    if result is not None and position is not None and not comparative_position and not explicit and not re.search(r"\bC\d{2,}\b", question, re.I):
+        _, matches = candidate_references(named_reference_text(question), result)
         if len(matches) == 1:
             named_employee = matches[0].employee_id
     candidates = (explicit,) if explicit and not (choice and explicit.context.pending == pending) else turns
@@ -112,54 +120,57 @@ def resolve_history(question, turns, baseline_identity, *, explicit=None, pendin
         distinct[key] = turn
         by_message[turn.message_id] = turn
     if choice:
-        options = tuple(by_message[message_id] for message_id in request.message_ids if message_id in by_message)
         word = choice.group(1).lower()
         index = int(word) - 1 if word.isdigit() else ("first", "second", "third", "fourth", "fifth").index(word)
-        return HistoryResolution(request, options[index]) if 0 <= index < len(options) else HistoryResolution(request, choices=options)
+        if 0 <= index < len(request.message_ids) and (selected := by_message.get(request.message_ids[index])):
+            return HistoryResolution(request, selected)
+        return HistoryResolution(request, clarification="That earlier option is unavailable. Reply directly to a verified result.")
     options = tuple(distinct.values())
+    if comparative_position and not PAIR_REQUEST.fullmatch(question.strip()):
+        return HistoryResolution(
+            request, options[0] if len(options) == 1 else None,
+            clarification="Name both evaluated candidates for the comparison, or ask about one candidate's capacity separately.",
+        )
     return HistoryResolution(request, options[0]) if len(options) == 1 else HistoryResolution(request, choices=options)
 
 
-def history_choices(resolution, result):
-    names = {row.employee_id: row.display_name for row in result.candidates + result.near_matches}
-    choices = []
-    for index, turn in enumerate(resolution.choices, 1):
-        subject = turn.context.base_subject
-        allocation = turn.scenario_allocation
-        employees = subject.employee_ids if isinstance(subject, ComparisonSubject) else (
-            (subject.employee_id,) if isinstance(subject, CandidateSubject) else ()
-        )
-        pair = " and ".join(names.get(employee, "candidate outside the current baseline shortlist") for employee in employees)
-        if resolution.request.operation == "workforce_blockers":
-            pair = "workforce blockers"
-        label = f"{pair} ({allocation}% allocation)" if pair and allocation is not None else pair or f"{allocation}% allocation"
-        choices.append(f"Option {index}: {label}")
+def history_choices(resolution):
+    if resolution.clarification:
+        return ContextualAnswer("clarification", resolution.clarification, [], "historical_reference")
+    # Options refer to previously displayed messages. Subject names and old
+    # scenario facts are only rendered after an option is selected and verified.
+    choices = [f"Option {index}" for index, _ in enumerate(resolution.choices, 1)]
     summary = ("Which earlier result do you mean? Reply with an option number or reply directly to that message."
-               if choices else "I couldn’t identify an earlier result for that reference. Name the candidates or reply directly to their comparison.")
+               if choices else "I couldn?t identify an earlier result for that reference. Name the candidates or reply directly to their comparison.")
     return ContextualAnswer("clarification", summary, choices, "historical_reference")
 
 
 def replay_subject(resolution, question, result):
     subject = resolution.source.context.base_subject
-    rows = {row.employee_id: row for row in result.candidates + result.near_matches}
     employees = subject.employee_ids if isinstance(subject, ComparisonSubject) else (subject.employee_id,)
-    if not all(employee in rows for employee in employees):
-        return ContextualAnswer("clarification", "A candidate from that comparison is outside the current shortlist.",
+    rows = {employee: evaluated_candidate(result, employee) for employee in employees}
+    if not all(rows.values()):
+        return ContextualAnswer("clarification", "I couldn't verify a candidate from that earlier result in the current staffing search.",
                                 [], "historical_reference")
-    referenced, matches = candidate_references(question, result)
+    referenced, matches = candidate_references(named_reference_text(question), result)
     position = resolution.request.position
     if position is not None or isinstance(subject, CandidateSubject):
         employee = employees[position or 0]
         if referenced and [row.employee_id for row in matches] != [employee]:
             return ContextualAnswer("clarification", "The named candidate does not match that position. Which reference should I use?",
                                     [], "historical_reference")
-        return answer_candidate_operation(resolution.request.operation, rows[employee], result)
+        return plan_candidate(resolution.request.operation, rows[employee], result)
     if referenced and tuple(row.employee_id for row in matches) != employees:
         return ContextualAnswer("clarification", "The named candidates do not match that earlier comparison.",
                                 [], "historical_reference")
-    details = [comparison_line(rows[employee]) for employee in employees]
-    return ContextualAnswer("answered", f"Here is the same candidate pair at {result.required_allocation}% required allocation.",
-                            details, "comparison", comparison=subject)
+    if COMPARISON_REASON.search(question):
+        return plan_pair(subject, result)
+    def render():
+        return ContextualAnswer("answered", f"Here is the same candidate pair at {result.required_allocation}% required allocation.",
+                                [comparison_line(rows[employee]) for employee in employees],
+                                "comparison", comparison=subject)
+
+    return plan("comparison", "comparison", result, render, subjects=employees)
 
 
 def comparison_line(candidate, label=None):

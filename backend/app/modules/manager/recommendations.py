@@ -81,7 +81,7 @@ def capacity(person, start, end, critical):
             "pending_leave_days": len(pending), "critical_conflict_days": len(critical_days)}, warnings, sorted(set(flags))
 
 
-def rank(facts, request, now=None):
+def rank(facts, request, now=None, *, include_evaluated=False):
     from app.modules.manager.router import ManagerProjectInput
     from pydantic import ValidationError
     project = facts["project"]
@@ -252,7 +252,7 @@ def rank(facts, request, now=None):
         "experience_target":experience_target,"algorithm":ALGORITHM_VERSION},
         sort_keys=True).encode()).hexdigest()
     ordered_skill_gaps = sorted(skill_gaps.items(), key=lambda item: (-item[1], item[0]))
-    return RecommendationResponse(project_id=project["id"],project_version=project["version"],
+    result = RecommendationResponse(project_id=project["id"],project_version=project["version"],
         generated_at=now,algorithm_version=ALGORITHM_VERSION,workforce_fingerprint=fingerprint,criteria_fingerprint=criteria_fingerprint,
         staffing_role=role.role,required_allocation=request.required_allocation,effective_weights=effective,
         eligible_count=len(eligible),near_match_count=len(near),evaluated_count=len(eligible)+len(near),
@@ -274,6 +274,9 @@ def rank(facts, request, now=None):
             "Weekday calendar only; holidays and individual work schedules are not modeled",
             f"Experience scoring benchmark: {experience_target:g} years when no explicit minimum is recorded",
             "Availability is a point-in-time estimate; refresh before staffing"])
+    if include_evaluated:
+        result._omitted = {row["employee_id"]: row for group in (eligible, near) for row in group[request.limit:]}
+    return result
 
 
 def blocker_category(gap):
