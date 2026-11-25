@@ -1,4 +1,4 @@
-import { APP_NAME } from "../../appIdentity";
+import WorkspaceBrand from "../../components/WorkspaceBrand";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Employee } from "../../App";
@@ -76,7 +76,7 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   const headcount = projects.filter(p => !["Completed", "Cancelled"].includes(p.status))
     .reduce((sum, project) => sum + project.staffing.reduce((total, need) => total + need.headcount, 0), 0);
   return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${view === "projects" && selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
-    <header className="manager-header"><Link to="/manager" className="manager-brand" onClick={event => { event.preventDefault(); back(); }}>{APP_NAME} <span>Manager workspace</span></Link>
+    <header className="manager-header"><Link to="/manager" className="manager-brand" onClick={event => { event.preventDefault(); back(); }}><WorkspaceBrand context="Manager workspace" /></Link>
       <nav aria-label="Workspace"><ThemeControl />
         <button type="button" aria-pressed={view === "projects"} onClick={() => setView("projects")}>Projects</button>
         <button type="button" aria-pressed={view === "inbox"} disabled={editor.saving}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">SkillPool icon</title>
+  <rect width="256" height="256" rx="58" fill="#1647A6"/>
+  <g fill="none" stroke="#FF8A18" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M66 91 Q82 106 98 91 T130 91 T162 91 T190 91"/>
+    <path d="M66 128 Q82 143 98 128 T130 128 T162 128 T190 128"/>
+    <path d="M66 165 Q82 180 98 165 T130 165 T162 165 T190 165"/>
+  </g>
+</svg>

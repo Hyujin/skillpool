@@ -3,7 +3,8 @@
 .capacity-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 7px; margin-block: 10px; }
 .capacity-scroll table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
 .capacity-scroll th, .capacity-scroll td { padding: 8px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; min-width: 8rem; }
-.capacity-scroll th { background: var(--surface-subtle); }
+.capacity-scroll th { background: var(--blue-subtle); }
+.capacity-scroll thead th { color: var(--blue-text); }
 .capacity-scroll tr > th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; }
 .capacity-scroll td { min-width: 9rem; }
 .capacity-cell { margin: 0; }

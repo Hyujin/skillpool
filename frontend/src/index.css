@@ -10,12 +10,67 @@ body {
 body {
   background: var(--canvas);
   color: var(--text);
+  font-family: var(--font-interface);
+}
+
+.application-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.application-shell > main {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+.application-footer {
+  flex: none;
+  padding: 8px 16px;
+  color: var(--text-quiet);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+:is(input, select, textarea):not(:disabled):hover {
+  border-color: var(--blue-text);
+}
+
+:is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--danger-text);
+}
+
+:is(input, textarea)::placeholder {
+  color: var(--text-quiet);
+  opacity: 1;
+}
+
+:is(.manager-header, .employee-header) {
+  --focus: var(--navigation-focus);
+}
+
+:is(.manager-brand, .employee-brand) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.workspace-brand-icon {
+  display: block;
+  flex: none;
+  border: 1px solid var(--navigation-border);
+  border-radius: 10px;
+}
+
+.workspace-brand-copy { line-height: 1.1; }
 
 .theme-control {
   position: relative;

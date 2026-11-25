@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { employee, project, catalog } from "./screenshots/fixtures.mjs";
+import { employee, project, catalog, skills, certifications, experience, recommendations } from "./screenshots/fixtures.mjs";
+
+async function capture(page, name) {
+  const directory = process.env.SKILLPOOL_THEME_CAPTURE_DIR;
+  if (directory) await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
 
 test("Planning views keep sticky labels and stay within a narrow viewport", async () => {
   const channel = process.env.SCREENSHOT_BROWSER_CHANNEL ?? "chrome";
@@ -10,7 +16,7 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, colorScheme: "dark" });
     const origin = "http://skillpool.test";
     await context.route(origin + "/**", route => {
-      const path = new URL(route.request().url()).pathname;
+      const path = decodeURIComponent(new URL(route.request().url()).pathname);
       return route.fulfill({ path: path.startsWith("/assets/") ? "./dist" + path : "./dist/index.html" });
     });
     await context.route("http://127.0.0.1:8000/**", route => {
@@ -115,6 +121,162 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
     await page.getByLabel("Color theme").selectOption("light");
     assert.equal(await analyticsTable.isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1200);
+    await capture(page, "analytics-light-desktop");
+    await page.getByLabel("Color theme").selectOption("dark");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, "analytics-dark-mobile");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Blue navigation and orange accents remain readable across themes and widths", async () => {
+  const channel = process.env.SCREENSHOT_BROWSER_CHANNEL ?? "chrome";
+  const browser = await chromium.launch(channel === "chromium" ? {} : { channel });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, colorScheme: "light" });
+    const origin = "http://skillpool.test";
+    let signedIn = false;
+    let role = "manager";
+    let emptyProjects = false;
+    await context.addInitScript(() => {
+      if (location.pathname !== "/login") sessionStorage.setItem("skillpool_access_token", "theme-fixture-only");
+    });
+    await context.route(origin + "/**", route => {
+      const path = decodeURIComponent(new URL(route.request().url()).pathname);
+      return route.fulfill({ path: path.startsWith("/assets/") ? "./dist" + path : "./dist/index.html" });
+    });
+    await context.route("http://127.0.0.1:8000/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      const fixtures = {
+        "/auth/me": { ...employee, role },
+        "/manager/projects": emptyProjects ? [] : [{
+          ...project, name: `${project.name} — long cross-functional project title for responsive layout`,
+        }],
+        "/manager/projects/7/recommendations": recommendations(),
+        "/skills": catalog, "/skills/me": skills, "/certifications/me": certifications, "/projects/me": experience,
+      };
+      return signedIn && path in fixtures ? route.fulfill({ json: fixtures[path] }) : route.fulfill({ status: signedIn ? 404 : 401 });
+    });
+    const page = await context.newPage();
+    await page.goto(origin + "/login");
+    await page.getByRole("heading", { name: "SkillPool" }).waitFor();
+    const wordmark = page.getByRole("img", { name: "SkillPool. Where talent meets opportunity." });
+    await wordmark.waitFor();
+    await wordmark.evaluate(element => element.decode());
+    assert.equal(await wordmark.evaluate(element => element.naturalWidth / element.naturalHeight), 3);
+    assert.ok((await wordmark.boundingBox()).width >= 400);
+    const favicon = await page.locator('link[rel="icon"]').evaluate(async element => {
+      const response = await fetch(element.href);
+      const svg = await response.text();
+      return { type: response.headers.get("Content-Type"), svg };
+    });
+    assert.match(favicon.type, /image\/svg\+xml/i);
+    assert.match(favicon.svg, /<title[^>]*>SkillPool icon<\/title>/);
+    const footer = page.getByRole("contentinfo");
+    assert.equal(await footer.textContent(), "© 2026 Eugene Cortes. All rights reserved.");
+    async function checkFooter(viewportFit = false) {
+      const layout = await footer.evaluate(element => ({
+        top: element.getBoundingClientRect().top,
+        bottom: element.getBoundingClientRect().bottom + scrollY,
+        mainBottom: document.querySelector("main").getBoundingClientRect().bottom,
+        pageHeight: document.documentElement.scrollHeight,
+        viewportHeight: innerHeight,
+      }));
+      assert.ok(layout.top >= layout.mainBottom - 1);
+      assert.ok(Math.abs(layout.bottom - layout.pageHeight) <= 1);
+      if (viewportFit) assert.equal(layout.pageHeight, layout.viewportHeight);
+    }
+    await checkFooter(true);
+    await capture(page, "login-light-desktop");
+    const theme = page.getByLabel("Color theme");
+    await theme.selectOption("dark");
+    await wordmark.evaluate(element => element.decode());
+    assert.equal(await wordmark.isVisible(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await wordmark.isVisible(), false);
+    await page.waitForFunction(() => document.querySelector(".login-wordmark img").currentSrc.includes("svg"));
+    await page.locator(".login-brand-compact img").evaluate(element => element.decode());
+    assert.equal(await page.locator(".login-brand-compact img").isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await checkFooter(true);
+    await capture(page, "login-dark-mobile");
+    signedIn = true;
+    for (const target of ["manager", "employee"]) {
+      role = target;
+      await page.goto(origin + (target === "manager" ? "/manager" : "/dashboard"));
+      const header = page.locator(target === "manager" ? ".manager-header" : ".employee-header");
+      await header.waitFor();
+      const brand = header.getByRole("link", { name: new RegExp(`SkillPool ${target} workspace`, "i") });
+      const icon = brand.locator("img");
+      await icon.evaluate(element => element.decode());
+      assert.equal(await icon.evaluate(element => element.currentSrc),
+        await page.locator('link[rel="icon"]').evaluate(element => element.href));
+      const action = target === "manager" ? header.getByRole("button", { name: "Projects" }) : header.getByRole("button", { name: "Sign Out" });
+      for (const value of ["light", "dark"]) {
+        await theme.selectOption(value);
+        for (const width of [1200, 768, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+          await checkFooter();
+          const logo = await icon.boundingBox();
+          assert.ok(logo && logo.width === 36 && logo.height === 36);
+          if (target === "manager" && width === 390) {
+            const search = await page.getByLabel("Search").boundingBox();
+            const status = await page.getByLabel("Status").boundingBox();
+            assert.ok(Math.abs(search.x - status.x) < 2 && Math.abs(search.width - status.width) < 2);
+          }
+          const computed = await header.evaluate(element => ({
+            bg: getComputedStyle(element).backgroundColor,
+            foreground: getComputedStyle(element).color,
+          }));
+          const contrast = (a, b) => {
+            const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).map(Number).reduce((sum, channel, index) => {
+              const unit = channel / 255;
+              const linear = unit <= .04045 ? unit / 12.92 : ((unit + .055) / 1.055) ** 2.4;
+              return sum + linear * [.2126, .7152, .0722][index];
+            }, 0);
+            const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
+            return (values[0] + .05) / (values[1] + .05);
+          };
+          assert.ok(contrast(computed.foreground, computed.bg) >= 4.5);
+        }
+        await action.blur();
+        await page.keyboard.press("Tab");
+        await action.focus();
+        assert.notEqual(await action.evaluate(element => getComputedStyle(element).outlineStyle), "none");
+        await action.hover();
+        assert.notEqual(await action.evaluate(element => getComputedStyle(element).backgroundColor), "rgba(0, 0, 0, 0)");
+        if (value === "light") await page.setViewportSize({ width: 1200, height: 900 });
+        await capture(page, `${target}-${value}-${value === "light" ? "desktop" : "mobile"}`);
+      }
+      if (target === "manager") {
+        await page.setViewportSize({ width: 1200, height: 900 });
+        await page.getByRole("button", { name: "Open workspace" }).click();
+        await page.getByRole("tab", { name: "Staffing", exact: true }).click();
+        await page.getByRole("button", { name: "Find Suitable Employees" }).click();
+        const invite = page.getByRole("button", { name: "Invite Demo Candidate 01", exact: true });
+        await invite.waitFor();
+        await checkFooter(true);
+        await capture(page, "staffing-dark-desktop");
+        await invite.click();
+        const dialog = page.getByRole("dialog", { name: "Invite employee" });
+        await dialog.waitFor();
+        assert.ok(await dialog.getByRole("button", { name: "Send invitation" }).isVisible());
+        await page.keyboard.press("Escape");
+        await theme.selectOption("light");
+        await page.setViewportSize({ width: 390, height: 900 });
+        await invite.click();
+        await capture(page, "invitation-light-mobile");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+        await page.keyboard.press("Escape");
+        emptyProjects = true;
+        await page.goto(origin + "/manager");
+        await page.getByRole("heading", { name: "Plan your first project" }).waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+        await capture(page, "manager-empty-light-mobile");
+      }
+    }
   } finally {
     await browser.close();
   }

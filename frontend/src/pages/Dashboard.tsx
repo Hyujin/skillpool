@@ -2,7 +2,7 @@ import { useState } from "react";
 import ThemeControl from "../components/ThemeControl";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
-import { APP_NAME } from "../appIdentity";
+import WorkspaceBrand from "../components/WorkspaceBrand";
 import EmployeeInvitationInbox from "../components/EmployeeInvitationInbox";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
@@ -35,7 +35,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
     <main className="dashboard-page employee-portal">
       <header className="employee-header">
         <Link className="employee-brand" to={sectionPath("overview")}>
-          {APP_NAME}<span>Employee workspace</span>
+          <WorkspaceBrand context="Employee workspace" />
         </Link>
         <div className="employee-header-actions">
           <ThemeControl />

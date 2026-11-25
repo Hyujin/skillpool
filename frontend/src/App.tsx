@@ -19,6 +19,9 @@ import {
 } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import ThemeControl from "./components/ThemeControl";
+import CopyrightFooter from "./components/CopyrightFooter";
+import skillPoolIcon from "./assets/skillpool-icon.svg?no-inline";
+import skillPoolWordmark from "./assets/SkillPool_ Where Talent Meets Opportunity.png";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import "./App.css";
 import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
@@ -165,7 +168,16 @@ function Portal() {
       <main className="login-page">
         <section className="login-card">
           <header className="login-theme"><ThemeControl /></header>
-          <h1>{APP_NAME}</h1>
+          <h1 className="login-brand" aria-label={APP_NAME}>
+            <picture className="login-wordmark">
+              <source media="(min-width: 520px)" srcSet={skillPoolWordmark.replaceAll(" ", "%20")} />
+              <img src={skillPoolIcon} width={2172} height={724} alt="SkillPool. Where talent meets opportunity." />
+            </picture>
+            <span className="login-brand-compact">
+              <img src={skillPoolIcon} width={40} height={40} alt="" />
+              {APP_NAME}
+            </span>
+          </h1>
           <p>{APP_DESCRIPTION}</p>
 
           <form onSubmit={handleLogin}>
@@ -298,7 +310,10 @@ function Portal() {
 function App() {
   return (
     <BrowserRouter>
-      <Portal />
+      <div className="application-shell">
+        <Portal />
+        <CopyrightFooter />
+      </div>
     </BrowserRouter>
   );
 }

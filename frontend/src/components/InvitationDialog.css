@@ -5,6 +5,8 @@
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-control);
+  border-top: 4px solid var(--blue-solid);
+  box-shadow: var(--card-shadow);
   border-radius: 12px;
   overflow: auto;
   overflow-wrap: anywhere;

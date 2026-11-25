@@ -4,8 +4,8 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  background: var(--surface-raised);
-  font-family: Arial, sans-serif;
+  background: var(--canvas);
+  padding: 24px 16px;
 }
 
 .login-card {
@@ -13,6 +13,8 @@
   max-width: 380px;
   padding: 36px;
   background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--brand-interactive);
   border-radius: 12px;
   box-shadow: 0 8px 30px var(--shadow);
   color: var(--text);
@@ -22,6 +24,25 @@
 .login-card p {
   text-align: center;
 }
+
+.login-card h1 { color: var(--blue-text); letter-spacing: -.035em; }
+.login-brand-compact { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.login-wordmark { display: none; }
+
+@media (min-width: 520px) {
+  .login-card:has(.login-wordmark) { max-width: 490px; }
+  .login-brand-compact { display: none; }
+  .login-wordmark { display: block; }
+  .login-wordmark img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    background: var(--brand-wordmark-surface);
+  }
+}
+.login-card button[type="submit"]:hover:not(:disabled) { background: var(--blue-hover); }
+.login-card button[type="submit"]:disabled { opacity: .65; cursor: not-allowed; }
 
 .login-card p {
   color: var(--text-quiet);
@@ -384,7 +405,7 @@
 /* [START] DASH-006: Consistent dashboard card styling */
 
 .dashboard-page {
-  font-family: Arial, sans-serif;
+  font-family: var(--font-interface);
 }
 
 .dashboard-content > p {
