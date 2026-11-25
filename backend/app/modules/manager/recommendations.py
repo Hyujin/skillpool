@@ -40,7 +40,7 @@ def policy():
     return weights, target
 
 
-def capacity(person, start, end, critical):
+def daily_capacity(person, start, end, critical=()):
     days = [start + timedelta(days=i) for i in range((end-start).days+1)
             if (start+timedelta(days=i)).weekday() < 5]
     warnings, flags = [], []
@@ -54,20 +54,24 @@ def capacity(person, start, end, critical):
             flags.append("Unknown overlapping assignment dates, status or allocation")
             uncertain.append((a or start, b or end) if not (a and b and b < a) else (start, end))
             continue
-        allocations.append((a, b, float(row["allocation"])))
+        allocations.append((a, b, float(row["allocation"]), row.get("owned", True)))
     approved, pending, critical_days = set(), set(), set()
     for row in person["leave"]:
         a, b = as_date(row["start"]), as_date(row["end"])
         for day in days:
             if a <= day <= b:
                 (approved if row["status"] == "APPROVED" else pending).add(day)
-    remaining = []
+    daily = []
     for day in days:
-        allocated = sum(v for a, b, v in allocations if a <= day <= b)
+        commitments = [(value, owned) for a, b, value, owned in allocations if a <= day <= b]
+        allocated = sum(value for value, _ in commitments)
+        unknown = any(a <= day <= b for a, b in uncertain)
         if allocated > 100:
             flags.append("Existing allocations exceed 100%")
-        free = 0 if day in approved or any(a <= day <= b for a,b in uncertain) else max(0, 100-allocated)
-        remaining.append(free)
+        free = 0 if day in approved or unknown else max(0, 100-allocated)
+        daily.append({"date": day, "committed": allocated, "remaining": free, "uncertain": unknown,
+                      "other_committed": sum(value for value, owned in commitments if not owned),
+                      "approved": day in approved, "pending": day in pending})
         if (day in approved or day in pending or allocated) and any(
                 as_date(p["start_date"]) <= day <= as_date(p["end_date"]) for p in critical):
             critical_days.add(day)
@@ -75,10 +79,16 @@ def capacity(person, start, end, critical):
     if pending: warnings.append(f"Pending unavailability may affect {len(pending)} working days")
     if critical_days: warnings.append(f"Scheduling conflicts during {len(critical_days)} important-period working days")
     if not days: flags.append("Project has no working days under the weekday calendar")
+    return daily, warnings, sorted(set(flags)), len(critical_days)
+
+
+def capacity(person, start, end, critical):
+    daily, warnings, flags, conflict_days = daily_capacity(person, start, end, critical)
+    remaining = [day["remaining"] for day in daily]
     return {"minimum_percent": min(remaining, default=0),
             "average_percent": round(sum(remaining)/len(remaining), 2) if remaining else 0,
-            "working_days": len(days), "approved_leave_days": len(approved),
-            "pending_leave_days": len(pending), "critical_conflict_days": len(critical_days)}, warnings, sorted(set(flags))
+            "working_days": len(daily), "approved_leave_days": sum(day["approved"] for day in daily),
+            "pending_leave_days": sum(day["pending"] for day in daily), "critical_conflict_days": conflict_days}, warnings, flags
 
 
 def rank(facts, request, now=None, *, include_evaluated=False):

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { employee, project, catalog } from "./screenshots/fixtures.mjs";
 
-test("Timeline scrolls with sticky labels and uses the narrow-screen assignment list", async () => {
+test("Planning views keep sticky labels and stay within a narrow viewport", async () => {
   const channel = process.env.SCREENSHOT_BROWSER_CHANNEL ?? "chrome";
   const browser = await chromium.launch(channel === "chromium" ? {} : { channel });
   try {
@@ -18,6 +18,17 @@ test("Timeline scrolls with sticky labels and uses the narrow-screen assignment 
       if (url.pathname === "/auth/me") return route.fulfill({ json: employee });
       if (url.pathname === "/manager/projects") return route.fulfill({ json: [project] });
       if (url.pathname === "/skills") return route.fulfill({ json: catalog });
+      if (url.pathname === "/manager/workforce-calendar") {
+        const buckets = Array.from({ length: 5 }, (_, index) => ({
+          start: `2026-12-${String(1 + index * 6).padStart(2, "0")}`,
+          end: `2026-12-${String(6 + index * 6).padStart(2, "0")}`,
+          working_days: 5, average_committed: 40, average_remaining: 60, minimum_remaining: 60,
+        }));
+        return route.fulfill({ json: {
+          employees: [{ employee_id: 2, employee_name: "Fixture Engineer", buckets }],
+          page_buckets: buckets, next_cursor: null,
+        } });
+      }
       if (url.pathname.endsWith("/staffing-calendar")) {
         const start = url.searchParams.get("start");
         const end = url.searchParams.get("end");
@@ -52,6 +63,19 @@ test("Timeline scrolls with sticky labels and uses the narrow-screen assignment 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await graph.isVisible(), false);
     await page.getByRole("list", { name: "Assignment date details" }).getByText("Fixture Engineer").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole("button", { name: "Workforce Capacity" }).click();
+    const grid = page.getByRole("region", { name: "Scrollable workforce capacity grid" });
+    const employeeLabel = grid.getByRole("button", { name: "Fixture Engineer" });
+    await employeeLabel.waitFor();
+    await grid.focus();
+    const labelPosition = (await employeeLabel.boundingBox()).x;
+    assert.ok(await grid.evaluate(element => {
+      element.scrollLeft = 200;
+      return element.scrollLeft;
+    }) > 0);
+    assert.ok(Math.abs(labelPosition - (await employeeLabel.boundingBox()).x) < 2);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Scrollable workforce capacity grid");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   } finally {
     await browser.close();

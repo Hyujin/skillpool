@@ -55,6 +55,99 @@ async function open() {
   await userEvent.click(within(heading.closest("article")!).getByRole("button", { name: "Open workspace" }));
 }
 const selectTab = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
+
+it("navigates scoped capacity pages, filters, and opens a daily employee timeline", async () => {
+  const fallback = request.getMockImplementation()!;
+  const queries: URLSearchParams[] = [];
+  const openCapacity = () => userEvent.click(screen.getByRole("button", { name: "Workforce Capacity" }));
+  const bucket = { start: "2026-12-01", end: "2026-12-01", working_days: 1, unknown_days: 1,
+    average_remaining: null, minimum_remaining: null, average_committed: 60, average_other_committed: 20,
+    approved_days: 1, pending_days: 1 };
+  request.mockImplementation(async (path, options) => {
+    const url = new URL(path, "http://fixture");
+    if (url.pathname !== "/manager/workforce-calendar") return fallback(path, options);
+    const params = url.searchParams;
+    queries.push(params);
+    if (params.get("role") === "Invalid") return json({ detail: "Capacity unavailable" }, 503);
+    const detail = params.has("employee_id");
+    const second = params.get("cursor") === "2";
+    return json({
+      employees: params.get("q") ? [] : [{ employee_id: second ? 3 : 2,
+        employee_name: second ? "Second Employee" : "Roster Employee", job_title: "Engineer", buckets: [bucket],
+        ...(detail && { assignments: [{ project_name: "Owned Project", role: "Engineer", allocation: 40,
+          start: bucket.start, end: bucket.end }], warnings: ["Pending unavailability"] }) }],
+      page_buckets: [bucket], next_cursor: second || detail || params.get("q") ? null : 2,
+    });
+  });
+  await open();
+  await openCapacity();
+  const grid = await screen.findByRole("region", { name: "Scrollable workforce capacity grid" });
+  expect(grid.tabIndex).toBe(0);
+  expect(within(grid).getAllByText("Approved unavailable")).toHaveLength(2);
+  expect(within(grid).getAllByText("Pending leave")).toHaveLength(2);
+  expect(within(grid).getAllByText("Uncertain availability")).toHaveLength(2);
+  expect(queries.at(-1)?.get("granularity")).toBe("week");
+  await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByRole("button", { name: "Second Employee" });
+  await userEvent.click(screen.getByRole("button", { name: "Previous page" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Roster Employee" }));
+  const detail = await screen.findByRole("region", { name: "Employee workload" });
+  expect(queries.at(-1)?.get("employee_id")).toBe("2");
+  expect(queries.at(-1)?.get("granularity")).toBe("day");
+  expect(within(detail).getByText(/Owned Project/)).toBeTruthy();
+  expect(within(detail).getByText("Other project commitments")).toBeTruthy();
+  expect(within(detail).getByText("20%")).toBeTruthy();
+  await userEvent.click(within(detail).getByRole("button", { name: "Back to workforce" }));
+  await userEvent.selectOptions(screen.getByLabelText("Grouping"), "month");
+  const initialStart = queries.at(-1)?.get("start");
+  await userEvent.click(screen.getByRole("button", { name: "Next window" }));
+  expect(queries.at(-1)?.get("granularity")).toBe("month");
+  expect(queries.at(-1)?.get("start")).not.toBe(initialStart);
+  await userEvent.type(screen.getByRole("searchbox", { name: "Employee name" }), "Outside");
+  await userEvent.type(screen.getByLabelText("Job title"), "Engineer");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  await screen.findByText("No roster employees match this window and search.");
+  expect(queries.at(-1)?.get("q")).toBe("Outside");
+  expect(queries.at(-1)?.get("role")).toBe("Engineer");
+  fireEvent.change(screen.getByLabelText("Job title"), { target: { value: "Invalid" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(screen.getByRole("status").textContent).toContain("Loading workforce capacity");
+  expect((await screen.findByRole("alert")).textContent).toContain("Capacity unavailable");
+});
+
+it("clears stale free capacity while switching to unknown and non-working periods", async () => {
+  const fallback = request.getMockImplementation()!;
+  const known = { start: "2026-12-01", end: "2026-12-01", working_days: 1, unknown_days: 0,
+    average_remaining: 75, minimum_remaining: 75, average_committed: 25, average_other_committed: 0,
+    approved_days: 0, pending_days: 0 };
+  const unknown = { ...known, start: "2026-12-02", end: "2026-12-02", unknown_days: 1,
+    average_remaining: null, minimum_remaining: null };
+  const weekend = { ...unknown, start: "2026-12-05", end: "2026-12-05", working_days: 0, unknown_days: 0,
+    average_committed: null, average_other_committed: null };
+  const calendar = (buckets: unknown[]) => json({ employees: [{ employee_id: 2,
+    employee_name: "Roster Employee", buckets }], page_buckets: buckets, next_cursor: null });
+  let firstWindow = true;
+  let finishNextWindow!: (response: Response) => void;
+  const nextWindow = new Promise<Response>(resolve => { finishNextWindow = resolve; });
+  request.mockImplementation(async (path, options) => {
+    if (!path.startsWith("/manager/workforce-calendar?")) return fallback(path, options);
+    if (!firstWindow) return nextWindow;
+    firstWindow = false;
+    return calendar([known]);
+  });
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "Workforce Capacity" }));
+  expect(await screen.findAllByText("75%")).toHaveLength(4);
+  await userEvent.click(screen.getByRole("button", { name: "Next window" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Loading workforce capacity");
+  expect(screen.queryByText("75%")).toBeNull();
+  await act(async () => finishNextWindow(calendar([unknown, weekend])));
+  const grid = await screen.findByRole("region", { name: "Scrollable workforce capacity grid" });
+  expect(within(grid).getAllByText("Unavailable")).toHaveLength(4);
+  expect(within(grid).getAllByText("No working days")).toHaveLength(2);
+  expect(within(grid).queryAllByText(/^\d+(?:\.\d+)?%$/).map(value => value.textContent)).toEqual(["25%", "25%"]);
+});
+
 const mutations = () => request.mock.calls.filter(([, options]) => (options?.method === "POST" || options?.method === "PUT")
   && !JSON.parse(String(options.body ?? "{}")).automatic);
 async function ask(question = "Who is the closest match?") {
@@ -678,13 +771,18 @@ it("renders the owned project timeline, an accessible date list, and adjacent wi
       const query = new URLSearchParams(path.split("?")[1]);
       const start = query.get("start")!;
       const end = query.get("end")!;
+      const nextDay = new Date(Date.parse(start) + 86_400_000).toISOString().slice(0, 10);
       windows.push(start);
       return json({ project_id: 7, project_start: projectA.start_date, project_end: projectA.end_date,
         start, end, timezone: "Asia/Manila", as_of: "2026-11-25T01:00:00Z",
         assignments: windows.length === 1 ? [{
           assignment_id: 10, employee_name: "Timeline Employee", role: "Engineer", allocation_percent: 60,
           status: "ACTIVE", scheduled_start: start, scheduled_end: end, effective_end: null,
-          visible_start: start, visible_end: end, interval_note: null,
+          visible_start: start, visible_end: start, interval_note: null, evidence: "verified",
+        }, {
+          assignment_id: 10, employee_name: "Timeline Employee", role: "Engineer", allocation_percent: 40,
+          status: "ACTIVE", scheduled_start: start, scheduled_end: end, effective_end: null,
+          visible_start: nextDay, visible_end: end, interval_note: null, evidence: "scheduled",
         }, {
           assignment_id: 11, employee_name: "Legacy Employee", role: "Reviewer", allocation_percent: null,
           status: "COMPLETED", scheduled_start: null, scheduled_end: null, effective_end: null,
@@ -700,13 +798,14 @@ it("renders the owned project timeline, an accessible date list, and adjacent wi
   await selectTab("Timeline");
   const calendar = within(screen.getByRole("region", { name: "Staffing timeline" }));
   const fallback = within(await calendar.findByRole("list", { name: "Assignment date details" }));
-  expect(fallback.getByText("Timeline Employee")).toBeInTheDocument();
-  expect(fallback.getByText(/Scheduled: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/)).toBeInTheDocument();
+  expect(fallback.getAllByText("Timeline Employee")).toHaveLength(2);
+  expect(fallback.getAllByText(/Scheduled: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/)).toHaveLength(2);
   expect(fallback.getByText("Assignment interval could not be verified.")).toBeInTheDocument();
   const graph = calendar.getByRole("region", { name: "Scrollable assignment timeline" });
   expect(graph).toHaveAttribute("tabindex", "0");
-  expect(graph.querySelectorAll(".project-timeline-bar")).toHaveLength(1);
-  expect(graph.querySelector(".project-timeline-bar")).toHaveTextContent("Active · 60%");
+  expect(graph.querySelectorAll(".project-timeline-bar")).toHaveLength(2);
+  expect(graph.querySelector('[data-evidence="verified"]')).toHaveTextContent("Active · 60% · Verified terms");
+  expect(graph.querySelector('[data-evidence="scheduled"]')).toHaveTextContent("Active · 40% · Scheduled");
   expect(graph.querySelectorAll(".project-timeline-header .project-timeline-weekend")).toHaveLength(8);
   await user.click(calendar.getByRole("button", { name: "Next 28 days" }));
   expect(await calendar.findByText("No confirmed assignments in this window.")).toBeVisible();

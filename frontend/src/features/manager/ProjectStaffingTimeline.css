@@ -41,6 +41,7 @@
 }
 .project-timeline-bar[data-status="COMPLETED"] { background: var(--surface-subtle); color: var(--text); border-color: var(--border-control); }
 .project-timeline-bar[data-status="CANCELLED"] { background: var(--surface-subtle); color: var(--text); border-style: dashed; border-color: var(--border-control); }
+.project-timeline-bar[data-evidence="partial"] { background: var(--surface-subtle); color: var(--text); border-style: dashed; border-color: var(--border-control); }
 .project-timeline-no-interval { grid-column: 2 / -1; align-self: center; color: var(--text-muted); padding: 6px; }
 .project-timeline-fallback { list-style: none; margin: 0; padding: 0; }
 .project-timeline-fallback li { padding-block: 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

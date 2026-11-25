@@ -152,8 +152,35 @@ The endpoint accepts inclusive windows of up to 92 calendar days and checks
 project ownership. The UI pages in 28-day windows, marks weekends, and shows
 an assignment list on narrow screens. Active assignments use their scheduled
 dates. Terminal assignments plot only verified effective dates. Incomplete
-records can appear as details without a bar. Run the responsive browser check
+records can appear as details without a bar or with an interval whose allocation
+is unavailable. Run the responsive browser check
 with `npm run test:timeline:browser` from `frontend`.
+
+### Workforce capacity
+
+The manager workspace's **Workforce Capacity** view uses
+`GET /manager/workforce-calendar` with inclusive `start` and `end` dates (up to
+92 days), `granularity` (`day`, `week`, or `month`), and an optional `cursor`,
+`q`, `role` (job title), or `employee_id` (drill-down). The API scopes every
+request to employees with an active confirmed assignment on a manager-owned
+project that overlaps that window. The employee drill-down returns assignment
+details for owned projects and aggregated booked capacity for other projects.
+Leave is represented by approved and pending day counts.
+
+The calendar aggregates the same weekday capacity inputs used for staffing.
+Page averages weight each applicable employee-working-day equally. Remaining
+capacity requires an active account and verified active employment. Existing
+bookings remain visible for authorized roster members with unavailable staffing
+capacity. Unknown capacity and periods with no applicable working days have
+unavailable percentages.
+
+Historical booked allocation requires assignment confirmation provenance and a
+complete chain of accepted changes. The calendar applies each change on its
+Manila resolution date and stops terminal allocations at the recorded effective
+end. A historical bucket with incomplete workload evidence has unavailable
+booked allocation. Historical free capacity remains unavailable because current
+employment and availability snapshots cannot verify past staffing eligibility.
+Historical workload does not expand the active owned-project roster scope.
 
 ## Verification and documentation
 

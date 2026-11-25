@@ -14,6 +14,7 @@ from app.shared.models import Employee, ManagerProjectBrief, Project, Skill
 from app.modules.projects.invitation_chat import SentInvitation, list_sent_invitations
 from app.modules.manager.invitation_overview import InboxFilter, ReadCursor, manager_inbox, mark_read, staffing_progress
 from app.modules.manager.assignment_lifecycle import Modification, TerminalRequest, finalize, project_assignments, propose_change
+from app.modules.manager.workforce_calendar import Granularity, workforce_calendar
 from app.modules.manager.staffing_calendar import StaffingCalendar, staffing_calendar
 from app.modules.manager.assignments import ProposedDates, ProposalReference, candidates, confirm, preview, propose
 from app.modules.manager.invitations import (
@@ -303,3 +304,15 @@ def finalize_assignment(payload: TerminalRequest, assignment_id: int = Path(ge=1
 def project_staffing_calendar(start: date, end: date, project_id: int = Path(ge=1, le=2147483647),
                               db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
     return staffing_calendar(db, project_id, manager.id, start, end)
+
+
+@router.get("/workforce-calendar")
+def manager_workforce_calendar(
+    start: date, end: date, granularity: Granularity = "week",
+    cursor: int = Query(default=0, ge=0, le=2147483647),
+    q: str = Query(default="", max_length=100),
+    employee_id: int | None = Query(default=None, ge=1, le=2147483647),
+    role: str = Query(default="", max_length=100),
+    db: Session = Depends(get_db), manager: Employee = Depends(require_manager),
+):
+    return workforce_calendar(db, manager.id, start, end, granularity, cursor, q, role, employee_id)

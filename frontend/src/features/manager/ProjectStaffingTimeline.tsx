@@ -37,8 +37,11 @@ function period(start: string | null, end: string | null) {
 }
 
 function assignmentLabel(item: CalendarAssignment) {
-  return [statusLabel(item.status), item.allocation_percent === null ? "Allocation unavailable" : `${item.allocation_percent}%`].join(" · ");
+  return [statusLabel(item.status), item.allocation_percent === null ? "Allocation unavailable" : `${item.allocation_percent}%`,
+    item.evidence === "verified" ? "Verified terms" : item.evidence === "scheduled" ? "Scheduled" : null].filter(Boolean).join(" · ");
 }
+
+const intervalKey = (item: CalendarAssignment) => `${item.assignment_id}:${item.visible_start}`;
 
 function TimelineRows({ calendar }: { calendar: StaffingCalendar }) {
   const startIndex = dayIndex(calendar.start);
@@ -58,13 +61,14 @@ function TimelineRows({ calendar }: { calendar: StaffingCalendar }) {
             {monthDay.format(date)}<br />{weekday.format(date)}
           </span>)}
         </div>
-        {calendar.assignments.map(item => <div className="project-timeline-row" key={item.assignment_id}>
+        {calendar.assignments.map(item => <div className="project-timeline-row" key={intervalKey(item)}>
           <div className="project-timeline-person"><strong>{item.employee_name}</strong><span>{item.role}</span>
             <span>{period(item.scheduled_start, item.scheduled_end)}</span>
             {item.effective_end && <span>Effective through {item.effective_end}</span>}
           </div>
           {days.map(({ weekend }, i) => weekend && <span key={i} className="project-timeline-weekend" style={{ gridColumn: i + 2 }} />)}
           {item.visible_start && item.visible_end ? <div className="project-timeline-bar" data-status={item.status}
+            data-evidence={item.evidence}
             style={{ gridColumn: `${dayIndex(item.visible_start) - startIndex + 2} / ${dayIndex(item.visible_end) - startIndex + 3}` }}>
             {assignmentLabel(item)}
           </div> : <span className="project-timeline-no-interval">{assignmentLabel(item)} · {item.interval_note}</span>}
@@ -72,7 +76,7 @@ function TimelineRows({ calendar }: { calendar: StaffingCalendar }) {
       </div>
     </div>
     <ul className="project-timeline-fallback" aria-label="Assignment date details">
-      {calendar.assignments.map(item => <li key={item.assignment_id}>
+      {calendar.assignments.map(item => <li key={intervalKey(item)}>
         <strong>{item.employee_name}</strong> · {item.role} · {assignmentLabel(item)}
         <div>Scheduled: {period(item.scheduled_start, item.scheduled_end)}</div>
         {item.visible_start && item.visible_end && <div>Visible interval: {period(item.visible_start, item.visible_end)}</div>}
@@ -87,16 +91,16 @@ export default function ProjectStaffingTimeline({ project }: { project: ManagerP
   const [start, setStart] = useState(() => defaultStart(project));
   const end = shiftDate(start, WINDOW_DAYS - 1);
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{ start: string; retry: number; data?: StaffingCalendar; error?: string } | null>(null);
-  const current = result?.start === start && result.retry === retry ? result : null;
+  const [result, setResult] = useState<{ projectId: number; start: string; retry: number; data?: StaffingCalendar; error?: string } | null>(null);
+  const current = result?.projectId === project.id && result.start === start && result.retry === retry ? result : null;
   const data = current?.data;
 
   useEffect(() => {
     const controller = new AbortController();
     managerApi.staffingCalendar(project.id, start, end, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setResult({ start, retry, data }); })
+      .then(data => { if (!controller.signal.aborted) setResult({ projectId: project.id, start, retry, data }); })
       .catch(failure => {
-        if (!controller.signal.aborted) setResult({ start, retry, error: failure instanceof Error ? failure.message : "Unable to load the timeline." });
+        if (!controller.signal.aborted) setResult({ projectId: project.id, start, retry, error: failure instanceof Error ? failure.message : "Unable to load the timeline." });
       });
     return () => controller.abort();
   }, [project.id, start, end, retry]);

@@ -128,12 +128,31 @@ export interface CalendarAssignment {
   assignment_id: number; employee_name: string; role: string; allocation_percent: number | null;
   status: string; scheduled_start: string | null; scheduled_end: string | null; effective_end: string | null;
   visible_start: string | null; visible_end: string | null; interval_note: string | null;
+  evidence?: "verified" | "scheduled" | "partial" | "unknown";
 }
 export interface StaffingCalendar {
   project_id: number; project_start: string | null; project_end: string | null;
   start: string; end: string; timezone: string; as_of: string; assignments: CalendarAssignment[];
 }
+export type CapacityGranularity = "day" | "week" | "month";
+export interface CapacityBucket {
+  start: string; end: string; working_days: number; unknown_days: number;
+  average_remaining: number | null; minimum_remaining: number | null;
+  average_committed: number | null; average_other_committed: number | null;
+  approved_days: number; pending_days: number;
+}
+export interface CapacityEmployee {
+  employee_id: number; employee_name: string; job_title: string | null; buckets: CapacityBucket[];
+  assignments?: { project_name: string; role: string; start: string; end: string; allocation: number }[];
+  warnings?: string[];
+}
+export interface WorkforceCalendar {
+  employees: CapacityEmployee[]; next_cursor: number | null; page_buckets: CapacityBucket[];
+  start: string; end: string; timezone: string; as_of: string;
+}
 export const managerApi = {
+  workforceCalendar: (params: URLSearchParams, signal: AbortSignal) =>
+    request<WorkforceCalendar>(`/manager/workforce-calendar?${params}`, { signal }),
   staffingCalendar: (id: number, start: string, end: string, signal: AbortSignal) =>
     request<StaffingCalendar>(`/manager/projects/${id}/staffing-calendar?${new URLSearchParams({ start, end })}`, { signal }),
   searchEmployees: (name: string, signal?: AbortSignal) =>

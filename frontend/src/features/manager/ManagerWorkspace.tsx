@@ -6,12 +6,13 @@ import { managerApi, type ManagerProject, type ManagerSection, type Skill } from
 import { useProjectEditor } from "./useProjectEditor";
 import ThemeControl from "../../components/ThemeControl";
 import ManagerInvitationInbox from "./ManagerInvitationInbox";
+import WorkforceCapacity from "./WorkforceCapacity";
 import ProjectEditor from "./ProjectEditor";
 import ProjectList from "./ProjectList";
 import ProjectWorkspace from "./ProjectWorkspace";
 
 export default function ManagerWorkspace({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
-  const [inboxOpen, setInboxOpen] = useState(false);
+  const [view, setView] = useState<"projects" | "inbox" | "capacity">("projects");
   const [unread, setUnread] = useState<number | null>(null);
   const [projects, setProjects] = useState<ManagerProject[]>([]);
   const [catalog, setCatalog] = useState<Skill[]>([]);
@@ -60,7 +61,7 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   function back() {
     if (!editor.closeEditor()) return;
     editor.setMessage("");
-    setInboxOpen(false);
+    setView("projects");
     setSelectedProjectId(null); setActiveSection("Overview");
   }
   function leave(action: () => void) {
@@ -73,17 +74,21 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   }
   const headcount = projects.filter(p => !["Completed", "Cancelled"].includes(p.status))
     .reduce((sum, project) => sum + project.staffing.reduce((total, need) => total + need.headcount, 0), 0);
-  return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${!inboxOpen && selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
+  return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${view === "projects" && selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
     <header className="manager-header"><Link to="/manager" className="manager-brand" onClick={event => { event.preventDefault(); back(); }}>{APP_NAME} <span>Manager workspace</span></Link>
       <nav aria-label="Workspace"><ThemeControl />
-        <button type="button" aria-pressed={!inboxOpen} onClick={() => setInboxOpen(false)}>Projects</button>
-        <button type="button" aria-pressed={inboxOpen} disabled={editor.saving}
-          onClick={() => { if (editor.closeEditor()) setInboxOpen(true); }}>
+        <button type="button" aria-pressed={view === "projects"} onClick={() => setView("projects")}>Projects</button>
+        <button type="button" aria-pressed={view === "inbox"} disabled={editor.saving}
+          onClick={() => { if (editor.closeEditor()) setView("inbox"); }}>
           Invitations / Inbox {unread ? <span aria-label={`${unread} unread conversations`}>({unread})</span> : null}
-        </button><Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
+        </button>
+        <button type="button" aria-pressed={view === "capacity"} disabled={editor.saving}
+          onClick={() => { if (editor.closeEditor()) setView("capacity"); }}>Workforce Capacity</button>
+        <Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
-    <div className="manager-content">{inboxOpen && <ManagerInvitationInbox onUnread={setUnread} />}
-      <div className="manager-project-content" hidden={inboxOpen}>
+    <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}
+      {view === "capacity" && <WorkforceCapacity />}
+      <div className="manager-project-content" hidden={view !== "projects"}>
       {selectedProjectId !== null ? <div className="manager-context-bar">
         <p><span className="manager-context-label">Projects</span><span aria-hidden="true"> / </span>Project workspace</p>
         <button type="button" disabled={editor.saving || loading} onClick={create}>+ Create project</button>

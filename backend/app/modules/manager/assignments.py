@@ -104,6 +104,12 @@ def validate_terms(invitation, dates):
     validate_period(invitation, dates)
 
 
+def has_active_employment(employee, start: date, end: date) -> bool:
+    return bool(employee.is_active and employee.employment_status == "ACTIVE" and employee.hire_date
+                and employee.hire_date <= start
+                and (not employee.separation_date or end <= employee.separation_date))
+
+
 def validate_period(invitation, dates):
     if dates.project_version != invitation.version:
         raise HTTPException(409, "The project changed. Reload and request consent for the current dates.")
@@ -112,9 +118,7 @@ def validate_period(invitation, dates):
             or dates.end_date > invitation.project_end or dates.start_date > dates.end_date
             or dates.end_date < today or (dates.end_date - dates.start_date).days > 1095):
         raise HTTPException(422, "Choose a valid assignment period within the current project dates.")
-    if (not invitation.is_active or invitation.employment_status != "ACTIVE" or not invitation.hire_date
-            or dates.start_date < invitation.hire_date
-            or (invitation.separation_date and dates.end_date > invitation.separation_date)):
+    if not has_active_employment(invitation, dates.start_date, dates.end_date):
         raise HTTPException(422, "The dates must fall within verified active employment.")
 
 

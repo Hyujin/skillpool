@@ -1,0 +1,16 @@
+.workforce-capacity h1 { margin-top: 0; }
+.workforce-capacity form { margin-block: 10px; }
+.capacity-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 7px; margin-block: 10px; }
+.capacity-scroll table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.capacity-scroll th, .capacity-scroll td { padding: 8px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; min-width: 8rem; }
+.capacity-scroll th { background: var(--surface-subtle); }
+.capacity-scroll tr > th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; }
+.capacity-scroll td { min-width: 9rem; }
+.capacity-cell { margin: 0; }
+.capacity-cell > div { display: flex; justify-content: space-between; gap: 8px; }
+.capacity-cell dd { margin: 0; text-align: end; font-weight: 600; }
+.capacity-detail { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .workforce-capacity { padding-inline: 10px; }
+  .capacity-scroll tr > th:first-child { min-width: 6.5rem; }
+}
