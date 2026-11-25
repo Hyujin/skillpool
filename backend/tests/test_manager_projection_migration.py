@@ -103,7 +103,17 @@ def workforce_database(disposable_server):
         connection.exec_driver_sql(f'CREATE DATABASE "{database}"')
     engine = create_engine(disposable_server.url.set(database=database))
     try:
-        Base.metadata.create_all(engine)
+        with engine.begin() as connection:
+            Base.metadata.create_all(connection)
+            # These tests exercise migration 004 against a pre-004 assignment
+            # table. The current ORM already defines its scheduling columns.
+            connection.exec_driver_sql("""
+                ALTER TABLE employee_projects
+                  DROP COLUMN start_date,
+                  DROP COLUMN end_date,
+                  DROP COLUMN allocation_percent,
+                  DROP COLUMN assignment_status
+            """)
         yield engine
     finally:
         engine.dispose()

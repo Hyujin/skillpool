@@ -15,6 +15,13 @@ The shared fixtures require PostgreSQL on `127.0.0.1:5433`, database
 missing tables in the test database and roll back each test's data. File tests
 use temporary upload storage. Do not point tests at the development database.
 
+For CI-equivalent verification, start with an empty `teyvatcore_test` database.
+Set `TEST_POSTGRES_PORT` and `SKILLPOOL_POSTGRES_PORT` to the disposable
+service's port and set `SKILLPOOL_POSTGRES_DATABASE=teyvatcore_test`. Run
+`python -m tests.bootstrap_database` once before pytest. The bootstrap creates
+the current ORM baseline, which already includes migration 001, then applies
+the remaining numbered migrations in order. It refuses a nonempty database.
+
 For the version migration and independent-process tests, use a new disposable
 PostgreSQL 17 server on a separate port, with a `teyvatcore_test` database. Set
 `TEST_POSTGRES_PORT` to that port and `POSTGRES_PASSWORD` to its test password.
@@ -32,8 +39,11 @@ Example, from `backend` after provisioning a fresh disposable server on 55439:
 
 ```powershell
 $env:TEST_POSTGRES_PORT = '55439'
+$env:SKILLPOOL_POSTGRES_PORT = $env:TEST_POSTGRES_PORT
+$env:SKILLPOOL_POSTGRES_DATABASE = 'teyvatcore_test'
 $env:POSTGRES_PASSWORD = '<disposable-server-password>'
 $env:TEST_DISPOSABLE_POSTGRES = '1'
+.\.venv\Scripts\python.exe -m tests.bootstrap_database
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
