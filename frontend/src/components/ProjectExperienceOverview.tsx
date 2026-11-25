@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { terms } from "../api/assignmentLifecycleApi";
 /**
  * Module: ProjectExperienceOverview.tsx
  * Project: SkillPool
@@ -25,10 +27,22 @@ interface ProjectExperience {
   responsibilities: string | null;
   assigned_at: string;
   assignment_id: number;
+  assignment_start_date?: string | null;
+  assignment_end_date?: string | null;
+  assignment_status?: string;
+  allocation_percent?: number | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+  effective_end_date?: string | null;
+  cancellation_reason?: string | null;
+  pending_change_id?: number | null;
+  proposed_start_date?: string | null;
+  proposed_end_date?: string | null;
+  proposed_allocation?: number | null;
 }
 // [END] PROJUI-001
 
-function ProjectExperienceOverview() {
+function ProjectExperienceOverview({ assignmentRevision = 0 }: { assignmentRevision?: number }) {
   // [START] PROJUI-002: Manage project experience state
   const [projects, setProjects] = useState<ProjectExperience[]>([]);
   const [loading, setLoading] = useState(true);
@@ -154,7 +168,7 @@ function ProjectExperienceOverview() {
     loadProjects();
 
     return () => controller.abort();
-  }, []);
+  }, [assignmentRevision]);
   // [END] PROJUI-003
 
   // [START] PROJUI-006: Create employee project experience
@@ -558,8 +572,21 @@ function ProjectExperienceOverview() {
               {project.client_name && <p>Client: {project.client_name}</p>}
 
               <p>
-                {project.start_date} — {project.end_date ?? "Present"}
+                {(project.source === "manager" && project.assignment_start_date) || project.start_date}
+                {" — "}
+                {(project.source === "manager" && project.assignment_end_date) || project.end_date || "Present"}
+                {project.source === "manager" && project.assignment_status && project.assignment_status !== "UNKNOWN" &&
+                  <> · {project.assignment_status.toLowerCase()}{project.allocation_percent != null && ` · ${project.allocation_percent}% allocation`}</>}
               </p>
+              {project.source === "manager" && project.pending_change_id && <p>
+                Pending assignment changes: {terms(project.proposed_start_date ?? null, project.proposed_end_date ?? null,
+                  project.proposed_allocation ?? null)}. <Link to="/dashboard?section=inbox">Review in Inbox</Link>
+              </p>}
+              {project.source === "manager" && (project.completed_at || project.cancelled_at) && <p>
+                {project.completed_at ? "Completed" : "Cancelled"} on {new Date(project.completed_at ?? project.cancelled_at!).toLocaleDateString()}
+                {project.effective_end_date ? ` · Last effective day: ${project.effective_end_date}` : " · Ended before work started"}
+                {project.cancellation_reason && ` · ${project.cancellation_reason}`}
+              </p>}
 
               {project.description && <p>{project.description}</p>}
 

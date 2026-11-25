@@ -7,6 +7,16 @@
     <meta name="description" content="Workforce skills management and AI-assisted project staffing platform" />
     <meta name="application-name" content="SkillPool" />
     <title>SkillPool</title>
+    <script>
+      // Set the resolved theme before styles or application content can paint.
+      (() => {
+        let preference;
+        try { preference = localStorage.getItem("skillpool-theme"); } catch {}
+        const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          preference === "light" || preference === "dark" ? preference : systemDark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

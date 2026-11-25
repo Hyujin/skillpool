@@ -1,15 +1,19 @@
+import { useRef } from "react";
 import type { ManagerProject, ManagerSection, Skill } from "../../api/managerApi";
-import ProjectRecommendations from "../../components/ProjectRecommendations";
+import ProjectRecommendations, { type StaffingActions } from "../../components/ProjectRecommendations";
+import ProjectStaffingTimeline from "./ProjectStaffingTimeline";
+import TeamStaffingOverview from "../../components/TeamStaffingOverview";
 import ProjectEditor from "./ProjectEditor";
 import type { ProjectEditorState } from "./useProjectEditor";
 
-const sections: ManagerSection[] = ["Overview", "Requirements", "Staffing"];
+const sections: ManagerSection[] = ["Overview", "Requirements", "Staffing", "Staffing Progress", "Timeline"];
 export default function ProjectWorkspace({ project, projects, catalog, section, onSection, onSelect, onBack,
   onEdit, editor, loading, onReload }: {
   project: ManagerProject; projects: ManagerProject[]; catalog: Skill[]; section: ManagerSection;
   onSection: (section: ManagerSection) => void; onSelect: (project: ManagerProject) => void;
   onBack: () => void; onEdit: () => void; editor: ProjectEditorState; loading: boolean; onReload: () => void;
 }) {
+  const staffingActions = useRef<StaffingActions>(null);
   return <section className="project-workspace" aria-label="Project workspace">
     <header className="manager-panel project-workspace-header">
       <div className="project-workspace-toolbar"><button type="button" onClick={onBack} disabled={editor.saving}>Back to projects</button>
@@ -35,7 +39,7 @@ export default function ProjectWorkspace({ project, projects, catalog, section, 
           event.preventDefault(); onSection(sections[next]);
           document.getElementById(`project-tab-${sections[next].replaceAll(" ", "-")}`)?.focus();
         }}
-        aria-selected={section === item} aria-controls={item === "Staffing" ? "project-recommendations" : `project-${item}`}
+        aria-selected={section === item} aria-controls={item === "Staffing" ? "project-recommendations" : `project-${item.replaceAll(" ", "-")}`}
         onClick={() => onSection(item)}>{item}</button>)}
     </div>
     <div role="tabpanel" id="project-Overview" aria-labelledby="project-tab-Overview" hidden={section !== "Overview"}>
@@ -70,11 +74,20 @@ export default function ProjectWorkspace({ project, projects, catalog, section, 
         </section></div>
       </section>}
     </div>
-    {/* Keep the request controllers mounted across tabs. Only project selection
-        remounts this container; tab navigation never invokes either service. */}
+    {/* Keep recommendation and analyst state mounted across tab changes. */}
     <div role="tabpanel" id="project-recommendations" aria-labelledby="project-tab-Staffing" hidden={section !== "Staffing"}>
-      <ProjectRecommendations project={project} outdated={editor.editing !== null || editor.saving || editor.conflict || loading}
+      <ProjectRecommendations project={project} projects={projects} actionsRef={staffingActions} outdated={editor.editing !== null || editor.saving || editor.conflict || loading}
         onReloadProject={onReload} />
+    </div>
+    <div role="tabpanel" id="project-Staffing-Progress" aria-labelledby="project-tab-Staffing-Progress"
+      hidden={section !== "Staffing Progress"}>
+      {section === "Staffing Progress" && <TeamStaffingOverview key={project.version}
+        projectId={project.id} version={project.version}
+        onRole={index => { onSection("Staffing"); staffingActions.current?.findCandidates(index); }}
+        onInvitations={role => { onSection("Staffing"); staffingActions.current?.viewInvitations(role); }} />}
+    </div>
+    <div role="tabpanel" id="project-Timeline" aria-labelledby="project-tab-Timeline" hidden={section !== "Timeline"}>
+      {section === "Timeline" && <ProjectStaffingTimeline key={project.version} project={project} />}
     </div>
   </section>;
 }

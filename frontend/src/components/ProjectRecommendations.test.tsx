@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { authFetch } from "../api/authFetch";
@@ -33,6 +33,37 @@ beforeEach(() => {
     criteria_fingerprint: body.criteria_fingerprint, client_turn_id: body.client_turn_id,
     status: "answered", summary: "Automatic overview", details: [], suggested_next_steps: [],
   }));
+});
+
+it("keeps analyst and results controls in separate panels across collapse", async () => {
+  request.mockImplementation(async () => json(results));
+  render(<ProjectRecommendations project={project} />);
+  const analyst = screen.getByRole("region", { name: "Gemma AI Analyst" });
+  const staffing = screen.getByRole("region", { name: "Staffing results" });
+  const history = within(analyst).getByRole("log", { name: "Staffing conversation" });
+  const rankings = within(staffing).getByRole("region", { name: "Recommendation results" });
+  expect(history).toBeEmptyDOMElement();
+  expect(within(rankings).getByRole("heading", { name: "Build your shortlist" })).toBeVisible();
+  expect(within(rankings).queryByLabelText("Staffing role")).not.toBeInTheDocument();
+  expect(within(analyst).getByRole("textbox", { name: "Ask about staffing" })).toBeDisabled();
+  expect(within(staffing).getByLabelText("Staffing role")).toBeVisible();
+  expect(within(staffing).getByLabelText("Required allocation (%)")).toBeVisible();
+  await userEvent.click(within(staffing).getByRole("button", { name: "Find Suitable Employees" }));
+  expect(await within(analyst).findByText("Automatic overview")).toBeVisible();
+  expect(within(rankings).getByRole("heading", { name: "Eligible candidates" })).toBeVisible();
+  expect(within(rankings).getByRole("list", { name: "Near-match rankings" })).toBeVisible();
+  const composer = within(analyst).getByRole("textbox", { name: "Ask about staffing" });
+  expect(history).not.toContainElement(composer);
+  await userEvent.type(composer, "What is the strongest match?");
+
+  await userEvent.click(screen.getByRole("button", { name: "Collapse staffing" }));
+  expect(analyst).not.toBeVisible();
+  expect(staffing).not.toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Expand staffing" }));
+  expect(composer).toBeVisible();
+  expect(composer).toHaveValue("What is the strongest match?");
+  expect(within(staffing).getByRole("button", { name: "Refresh recommendations" })).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("automatically analyzes each unchanged shortlist once and offers retry on failure", async () => {
@@ -91,14 +122,14 @@ it("confirms edited criteria, keeps the original accessible, and can reset", asy
   expect(screen.getByText("Fictional Employee")).toBeVisible();
 });
 
-it("generates on demand with saved version and displays explanations", async () => {
+it("generates on demand with saved version and displays concise candidate summaries", async () => {
   request.mockResolvedValue(json(results));
   render(<ProjectRecommendations project={project} />);
   expect(request).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Find Suitable Employees" }));
   expect(await screen.findByText("Fictional Employee")).toBeInTheDocument();
-  expect(screen.getAllByText(/Mandatory skill gap/)[0]).toBeVisible();
-  expect(screen.getAllByText(/Minimum available: 50/)).toHaveLength(2);
+  expect(screen.getByText("Not eligible")).toBeVisible();
+  expect(screen.getAllByText("50% minimum")).toHaveLength(2);
   expect(request).toHaveBeenCalledTimes(1);
   const [path, options] = request.mock.calls[0];
   expect(path).toBe("/manager/projects/7/recommendations");
@@ -246,4 +277,40 @@ it("offers explicit reload on conflict and recovers when a newer version arrives
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Find Suitable Employees" }));
   expect(await screen.findByText("Fictional Employee")).toBeInTheDocument();
+});
+
+it.each([
+  { employee: "Fictional Employee", id: 4, eligible: true },
+  { employee: "Near match", id: 5, eligible: false },
+])("uses eligibility to enable or disable the Invite button for $employee", async ({ employee, id, eligible }) => {
+  request.mockImplementation(async path => path.endsWith("/invitations")
+    ? json({ id: 1, status: "PENDING", invited_at: "2026-11-24T10:00:00Z" }, 201)
+    : json({ ...results, required_allocation: 50 }));
+  const user = userEvent.setup();
+  render(<ProjectRecommendations project={project} />);
+  await user.click(screen.getByRole("button", { name: "Find Suitable Employees" }));
+  const invite = await screen.findByRole("button", { name: `Invite ${employee}` });
+  expect(invite.parentElement?.previousElementSibling).toHaveClass("candidate-skills-text");
+  expect(invite.closest(".candidate-skills-action")?.parentElement).toHaveTextContent("Required skills");
+  expect(within(invite.closest("li")!).getAllByRole("button", { name: /^Invite/ })).toHaveLength(1);
+  if (!eligible) {
+    expect(invite).toBeDisabled();
+    await user.click(invite);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(request.mock.calls.some(([path]) => path.endsWith("/invitations"))).toBe(false);
+    return;
+  }
+  expect(invite).toBeEnabled();
+  await user.click(invite);
+  const modal = screen.getByRole("dialog", { name: "Invite employee" });
+  expect(within(modal).getByText(/Portal.*Engineer/)).toBeVisible();
+  expect(within(modal).getByText(/Eligible for the recommended allocation/)).toBeVisible();
+  expect(within(modal).getByLabelText("Allocation (%)")).toHaveValue(50);
+  expect(request.mock.calls.filter(([path]) => path.endsWith("/invitations"))).toHaveLength(0);
+  await user.click(within(modal).getByRole("button", { name: "Send invitation" }));
+  expect(await within(modal).findByRole("status")).toHaveTextContent(`A pending invitation was created for ${employee}`);
+  const [, options] = request.mock.calls.find(([path]) => path === "/manager/projects/7/invitations")!;
+  expect(JSON.parse(String(options?.body))).toEqual({
+    employee_id: id, project_version: 1, staffing_index: 0, role: "Engineer", allocation: 50,
+  });
 });

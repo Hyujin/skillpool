@@ -4,7 +4,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #f1f5f9;
+  background: var(--surface-raised);
   font-family: Arial, sans-serif;
 }
 
@@ -12,10 +12,10 @@
   width: 100%;
   max-width: 380px;
   padding: 36px;
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
-  color: #1e293b;
+  box-shadow: 0 8px 30px var(--shadow);
+  color: var(--text);
 }
 
 .login-card h1,
@@ -24,7 +24,7 @@
 }
 
 .login-card p {
-  color: #64748b;
+  color: var(--text-quiet);
   margin-bottom: 28px;
 }
 
@@ -36,16 +36,16 @@
 
 .login-card input {
   padding: 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: white;
-  color: #1e293b;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .login-card button {
   padding: 12px;
-  background: #2563eb;
-  color: white;
+  background: var(--blue-solid);
+  color: var(--on-solid);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -56,7 +56,7 @@
   display: block;
   text-align: center;
   margin-top: 24px;
-  color: #64748b;
+  color: var(--text-quiet);
 }
 
 
@@ -64,8 +64,8 @@
 
 .dashboard-page {
   min-height: 100vh;
-  background: #f5f7fb;
-  color: #172033;
+  background: var(--canvas);
+  color: var(--text);
 }
 
 .dashboard-header {
@@ -73,8 +73,8 @@
   justify-content: space-between;
   align-items: center;
   padding: 20px 6%;
-  background: white;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .dashboard-header h1 {
@@ -84,8 +84,8 @@
 
 .dashboard-header button {
   padding: 10px 18px;
-  background: #2563eb;
-  color: white;
+  background: var(--blue-solid);
+  color: var(--on-solid);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -110,10 +110,10 @@
 
 .dashboard-panel {
   padding: 24px;
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 2px 8px var(--shadow);
 }
 
 .dashboard-panel h3 {
@@ -132,7 +132,7 @@
 
 .dashboard-panel .skills-description {
   margin: 0 0 20px;
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -148,19 +148,19 @@
 
 .skills-list li {
   padding: 14px 16px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
 .skills-list strong {
-  color: #0f172a;
+  color: var(--text);
   font-size: 15px;
 }
 
 .skills-list p {
   margin: 6px 0 0;
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 13px;
 }
 
@@ -170,13 +170,13 @@
   gap: 16px;
   margin-top: 20px;
   padding-top: 20px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border);
 }
 
 .skills-form h4 {
   margin: 0;
   font-size: 16px;
-  color: #172033;
+  color: var(--text);
 }
 
 .skills-field {
@@ -189,7 +189,7 @@
 .skills-field label {
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
+  color: var(--text-secondary);
 }
 
 .skills-field select,
@@ -197,19 +197,19 @@
   width: 100%;
   box-sizing: border-box;
   padding: 11px 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-control);
   border-radius: 8px;
-  background: #ffffff;
-  color: #172033;
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 14px;
 }
 
 .skills-field select:focus,
 .skills-field input:focus {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid var(--blue-border);
   outline-offset: 1px;
-  border-color: #2563eb;
+  border-color: var(--blue-link);
 }
 
 .skills-field-row {
@@ -221,8 +221,8 @@
 .skills-submit {
   align-self: flex-end;
   padding: 11px 20px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--blue-solid);
+  color: var(--on-solid);
   border: none;
   border-radius: 8px;
   font-size: 14px;
@@ -231,7 +231,7 @@
 }
 
 .skills-submit:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: var(--blue-hover);
 }
 
 .skills-submit:disabled {
@@ -246,13 +246,13 @@
 }
 
 .skills-message-success {
-  background: #f0fdf4;
-  color: #166534;
+  background: var(--success-surface);
+  color: var(--success-text);
 }
 
 .skills-message-error {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--danger-surface);
+  color: var(--danger-text);
 }
 
 @media (max-width: 450px) {
@@ -295,8 +295,8 @@
 .skills-add-button,
 .skills-submit {
   padding: 10px 16px;
-  background: #2563eb;
-  color: white;
+  background: var(--blue-solid);
+  color: var(--on-solid);
   border: none;
   border-radius: 8px;
   font-weight: 600;
@@ -312,8 +312,8 @@
 .skills-proficiency {
   padding: 5px 10px;
   border-radius: 20px;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--blue-selected);
+  color: var(--blue-text);
   font-size: 12px;
   font-weight: 600;
 }
@@ -326,7 +326,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.55);
+  background: var(--overlay);
 }
 
 .skills-modal {
@@ -336,9 +336,9 @@
   max-height: 90vh;
   overflow-y: auto;
   padding: 28px;
-  background: white;
+  background: var(--surface);
   border-radius: 14px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 20px 60px var(--shadow);
 }
 
 .skills-modal-header h3 {
@@ -348,7 +348,7 @@
 .skills-modal-close {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 28px;
   cursor: pointer;
 }
@@ -366,10 +366,10 @@
 
 .skills-cancel-button {
   padding: 10px 16px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-control);
   border-radius: 8px;
-  background: white;
-  color: #334155;
+  background: var(--surface);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -388,7 +388,7 @@
 }
 
 .dashboard-content > p {
-  color: #64748b;
+  color: var(--text-quiet);
   line-height: 1.6;
 }
 
@@ -406,8 +406,8 @@
 .dashboard-section-status {
   padding: 5px 10px;
   border-radius: 20px;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--surface-raised);
+  color: var(--text-quiet);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -426,21 +426,21 @@
   height: 44px;
   margin: 0 auto 14px;
   border-radius: 12px;
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--blue-subtle);
+  color: var(--blue-link);
   font-size: 24px;
 }
 
 .dashboard-empty-state h4 {
   margin: 0 0 8px;
-  color: #334155;
+  color: var(--text-secondary);
   font-size: 15px;
 }
 
 .dashboard-empty-state p {
   max-width: 290px;
   margin: 0 auto;
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -464,8 +464,8 @@
 .profile-role-badge {
   padding: 6px 12px;
   border-radius: 20px;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--blue-selected);
+  color: var(--blue-text);
   font-size: 12px;
   font-weight: 600;
   text-transform: capitalize;
@@ -476,7 +476,7 @@
   align-items: center;
   gap: 16px;
   padding-bottom: 24px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border);
 }
 
 .profile-avatar {
@@ -487,8 +487,8 @@
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--blue-selected);
+  color: var(--blue-text);
   font-size: 20px;
   font-weight: 700;
 }
@@ -500,12 +500,12 @@
 .profile-identity-details h4 {
   margin: 0 0 6px;
   font-size: 17px;
-  color: #172033;
+  color: var(--text);
 }
 
 .profile-identity-details p {
   margin: 0;
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -525,12 +525,12 @@
 }
 
 .profile-detail-row span {
-  color: #64748b;
+  color: var(--text-quiet);
   font-size: 13px;
 }
 
 .profile-detail-row strong {
-  color: #334155;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
   text-align: right;
@@ -560,17 +560,17 @@
 
 .skills-edit-button {
   padding: 6px 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: white;
-  color: #2563eb;
+  background: var(--surface);
+  color: var(--blue-link);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .skills-edit-button:hover {
-  background: #eff6ff;
+  background: var(--blue-subtle);
 }
 
 /* [END] SKILL-012 */
@@ -579,17 +579,17 @@
 
 .skills-delete-button {
   padding: 6px 10px;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger-border);
   border-radius: 6px;
-  background: #ffffff;
-  color: #dc2626;
+  background: var(--surface);
+  color: var(--danger-text);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .skills-delete-button:hover:not(:disabled) {
-  background: #fef2f2;
+  background: var(--danger-surface);
 }
 
 .skills-delete-modal {
@@ -597,7 +597,7 @@
 }
 
 .skills-delete-modal p {
-  color: #475569;
+  color: var(--text-muted);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -605,8 +605,8 @@
 .skills-delete-warning {
   padding: 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  color: #991b1b !important;
+  background: var(--danger-surface);
+  color: var(--danger-text) !important;
   font-size: 13px !important;
 }
 
@@ -614,14 +614,14 @@
   padding: 10px 16px;
   border: none;
   border-radius: 8px;
-  background: #dc2626;
-  color: white;
+  background: var(--danger-solid);
+  color: var(--on-solid);
   font-weight: 600;
   cursor: pointer;
 }
 
 .skills-confirm-delete:hover:not(:disabled) {
-  background: #b91c1c;
+  background: var(--danger-hover);
 }
 
 .skills-confirm-delete:disabled,
@@ -650,8 +650,8 @@
   border: 0;
   border-radius: 50%;
   overflow: hidden;
-  background: #dbe7fb;
-  color: #1d4ed8;
+  background: var(--blue-selected);
+  color: var(--blue-text);
   font-family: inherit;
   font-size: 1.4rem;
   font-weight: 700;
@@ -676,8 +676,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 23, 42, 0.6);
-  color: #fff;
+  background: var(--overlay);
+  color: var(--on-solid);
   font-size: 0.65rem;
   font-weight: 600;
   opacity: 0;
@@ -697,7 +697,7 @@
   z-index: 1;
   width: 220px;
   margin: 6px 0 0;
-  color: #b91c1c;
+  color: var(--danger-text);
   font-size: 0.8rem;
 }
 /* [END] AVATAR-001 */
@@ -716,10 +716,10 @@
 
 .skills-pagination-actions button {
   padding: 9px 18px;
-  border: 1px solid #2563eb;
+  border: 1px solid var(--blue-link);
   border-radius: 8px;
-  background: #ffffff;
-  color: #2563eb;
+  background: var(--surface);
+  color: var(--blue-link);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -731,24 +731,24 @@
 }
 
 .skills-pagination-actions button:hover {
-  background: #eff6ff;
-  border-color: #1d4ed8;
-  color: #1d4ed8;
+  background: var(--blue-subtle);
+  border-color: var(--blue-text);
+  color: var(--blue-text);
 }
 
 .skills-pagination-actions button:focus-visible {
-  outline: 3px solid #93c5fd;
+  outline: 3px solid var(--blue-border);
   outline-offset: 2px;
 }
 
 .skills-pagination-actions button:last-child:not(:first-child) {
-  border-color: #e2e8f0;
-  color: #64748b;
+  border-color: var(--border);
+  color: var(--text-quiet);
 }
 
 .skills-pagination-actions button:last-child:not(:first-child):hover {
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
 }
 
 /* [END] SKILL-020 */
@@ -766,15 +766,15 @@
   padding: 10px 20px;
   border: none;
   border-radius: 8px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--blue-solid);
+  color: var(--on-solid);
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s ease;
 }
 
 .skills-expand-button:hover {
-  background: #1d4ed8;
+  background: var(--blue-hover);
 }
 
 /* [END] SKILL-CSS-018 */
@@ -864,17 +864,17 @@
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: #64748b;
+  color: var(--text-quiet);
   cursor: pointer;
 }
 
 .login-password-wrapper .login-password-toggle:hover {
   background: transparent;
-  color: #2563eb;
+  color: var(--blue-link);
 }
 
 .login-password-wrapper .login-password-toggle:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--blue-link);
   outline-offset: 2px;
 }
 

@@ -18,6 +18,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
+import ThemeControl from "./components/ThemeControl";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import "./App.css";
 import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
@@ -163,6 +164,7 @@ function Portal() {
     return (
       <main className="login-page">
         <section className="login-card">
+          <header className="login-theme"><ThemeControl /></header>
           <h1>{APP_NAME}</h1>
           <p>{APP_DESCRIPTION}</p>
 

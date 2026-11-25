@@ -42,6 +42,11 @@ and the intended database connection:
 | 002 | `backend/migrations/002_manager_requirement_projections.sql` | Required for manager project projections and office locations |
 | 003 | `backend/migrations/003_analyst_conversation_store.sql` | One-time installation before setting `SKILLPOOL_CONVERSATION_STORE=postgres` |
 | 004 | `backend/migrations/004_workforce_schema.sql` | Required for recommendations and the Manager AI Analyst, including the default memory store |
+| 005 | `backend/migrations/005_manager_invitations.sql` | Required for manager invitation creation after the workforce schema |
+| 006 | `backend/migrations/006_invitation_messages.sql` | Adds conversation storage after migration 005 |
+| 007 | `backend/migrations/007_invitation_read_cursors.sql` | Adds manager inbox read cursors after migration 006 |
+| 008 | `backend/migrations/008_assignment_confirmation.sql` | Adds assignment provenance and explicit employee date consent |
+| 009 | `backend/migrations/009_assignment_lifecycle.sql` | Adds terminal assignment metadata and employee-approved change history |
 
 004 requires the projection schema supplied by 002 and works with either
 conversation store. It creates only
@@ -69,6 +74,86 @@ reapplication against a compatible schema. For rollback after a successful
 application, use a reviewed restore or backward-compatible application
 rollback. Preserve the additive objects and any new workforce records unless
 the rollback plan explicitly accounts for them.
+
+### Manager employee invitations
+
+Managers can invite candidates from Staffing or look up employees through
+**Employee Search** above the Staffing controls. The manager-only directory at `GET /manager/employees`
+returns employee names, IDs, and recorded job titles and seniority. `POST /manager/projects/{project_id}/invitations`
+validates project ownership and the saved project version and staffing role.
+The request records a pending invitation without creating an assignment or
+adjusting capacity. Migration 005 retains legacy invitations and adds
+role-specific duplicate protection for new pending invitations.
+
+Employees can open **Project Invitations / Inbox** to view their own
+invitations via `GET /projects/me/invitations`. The inbox shows up to 100
+invitations, prioritizing those awaiting a response.
+`PATCH /projects/me/invitations/{invitation_id}` records an `ACCEPTED` or
+`DECLINED` response and its timestamp. Acceptance does not create a staffing
+assignment or reserve capacity.
+
+Managers open **Sent Invitations** in the selected project's Staffing
+workspace. `GET /manager/projects/{project_id}/invitations` lists invitations
+sent by that project's owner. The inviting manager and recipient can read and
+reply through `GET` and `POST /projects/invitations/{invitation_id}/messages`.
+Retries reuse a client message ID. Only pending invitations accept new
+messages. Responses keep the conversation available for reading.
+
+The manager-wide inbox uses `GET /manager/invitations` with a status filter,
+employee or project search, and pages of 25. Opening a conversation records
+the latest employee reply actually loaded through
+`POST /manager/invitations/{invitation_id}/read`. Existing employee replies
+start unread. Opening an employee inbox or sending a manager reply does not
+advance the manager's cursor.
+
+`GET /manager/projects/{project_id}/staffing-progress` uses the saved staffing
+brief for headcount. Within each saved role, only the latest invitation per
+employee is counted. Removed roles and expired or canceled invitations do
+not contribute to progress. Remaining positions are calculated per role and
+clamped at zero. Confirmed assignments are the distinct employees with active
+assignment records, counted separately from accepted invitations.
+
+### Confirming an assignment
+
+Staffing Progress lists accepted invitations at
+`GET /manager/projects/{project_id}/assignment-candidates`. Managers can check
+availability through `POST /manager/invitations/{id}/assignment-preview` and
+request consent using `PUT /manager/invitations/{id}/assignment-proposal`.
+Employees explicitly confirm the proposed dates from their invitation inbox
+through `POST /projects/me/invitations/{id}/assignment-dates`.
+
+`POST /manager/invitations/{id}/assignment` rechecks the saved project version,
+accepted terms, employee consent, and capacity under project and employee
+locks. The original role and allocation carry over. Changing the proposed
+dates or saved project version requires fresh consent. Confirmed assignments
+appear in Staffing Progress and Employee Project Experience.
+
+### Managing a confirmed assignment
+
+Staffing Progress lists project assignments through
+`GET /manager/projects/{id}/assignments`. Managers request edits with
+`POST /manager/assignments/{id}/changes`. Employees review the original and
+proposed terms through `GET /projects/me/assignment-changes` and respond via
+`POST /projects/me/assignment-changes/{id}/response`. Current terms and
+capacity remain effective until approval. Edits apply prospectively and
+retain the original terms in change history.
+
+`POST /manager/assignments/{id}/finalize` records completion or cancellation.
+Both actions release capacity starting on the action date in Manila. Early
+completion retains the last effective day before release. Cancellation before
+work begins has no effective end date. Both preserve scheduled terms and
+invitation provenance. Terminal states cannot be reopened in this phase.
+
+### Owned-project staffing timeline
+
+The project **Timeline** tab uses
+`GET /manager/projects/{id}/staffing-calendar?start=YYYY-MM-DD&end=YYYY-MM-DD`.
+The endpoint accepts inclusive windows of up to 92 calendar days and checks
+project ownership. The UI pages in 28-day windows, marks weekends, and shows
+an assignment list on narrow screens. Active assignments use their scheduled
+dates. Terminal assignments plot only verified effective dates. Incomplete
+records can appear as details without a bar. Run the responsive browser check
+with `npm run test:timeline:browser` from `frontend`.
 
 ## Verification and documentation
 

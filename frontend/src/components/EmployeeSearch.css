@@ -1,0 +1,21 @@
+.employee-search { min-width: 0; margin-bottom: 12px; }
+.employee-search > form { display: flex; flex-wrap: wrap; gap: 8px; }
+.manager-page .employee-search > form > input { flex: 1 1 12rem; width: auto; }
+.employee-search-results {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.employee-search-results li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.employee-search-results li > div { min-width: 0; overflow-wrap: anywhere; }
+.employee-search-results p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
+

@@ -77,8 +77,8 @@ add('Staffing', 'staffing-criteria', { section: 'Staffing', ready: page => page.
 for (const variant of ['populated', 'near-only', 'empty', 'missing']) add('Candidate comparison', `recommendations-${variant}`, { section: 'Staffing', variant, action: generate, ready: page => heading(page, 'Eligible candidates') });
 add('Candidate comparison', 'recommendations-expanded-evidence', { section: 'Staffing', action: async page => {
   await generate(page);
-  for (const summary of await page.locator('.candidate-evidence summary').all()) await summary.click();
-}, ready: page => heading(page, 'Score breakdown').first() });
+  for (const summary of await page.locator('.candidate-evidence > summary').all()) await summary.click();
+}, ready: page => heading(page, 'Skills').first() });
 add('Staffing', 'staffing-collapsed', { section: 'Staffing', action: async page => { await generate(page); await click(page, 'Collapse staffing'); }, ready: page => page.getByRole('button', { name: 'Expand staffing' }) });
 for (const mode of ['loading', 'error', 'stale']) add('Staffing request states', `staffing-${mode}`, { section: 'Staffing', recommendationMode: mode,
   action: page => click(page, 'Find Suitable Employees'), ready: page => mode === 'loading' ? page.getByText(/Checking skills/) : page.getByRole('alert') });

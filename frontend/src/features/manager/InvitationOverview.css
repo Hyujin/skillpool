@@ -1,0 +1,21 @@
+.invitation-overview h1, .invitation-overview h2 { margin: 0; }
+.invitation-overview-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.invitation-overview-controls label:first-child { flex: 1 1 15rem; }
+.invitation-overview-list { list-style: none; padding: 0; margin: 12px 0; }
+.invitation-overview-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.invitation-overview-list > li > span { margin-inline-start: 8px; }
+.invitation-overview-list p { margin: 4px 0; }
+.invitation-unread { margin-inline-start: 8px; color: var(--accent-text); }
+.team-staffing-overview { padding: 10px 14px; }
+.team-staffing-overview h2 { font-size: 16px; margin-inline-end: auto; }
+.team-staffing-overview p { margin: 6px 0; }
+.team-staffing-overview progress { width: 100%; accent-color: var(--accent-solid); }
+.invitation-progress-metrics { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; font-size: 12px; }
+.invitation-progress-metrics dd { margin: 0; font-size: 16px; font-weight: 600; }
+.invitation-progress-table { overflow: auto; max-height: 12rem; }
+.invitation-progress-table table { border-collapse: collapse; width: 100%; font-size: 12px; text-align: start; }
+.invitation-progress-table th, .invitation-progress-table td { text-align: start; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.invitation-overview button { padding: 5px 8px; }
+
+.manager-project-content:not([hidden]) { display: contents; }
+.manager-project-content[hidden] { display: none; }

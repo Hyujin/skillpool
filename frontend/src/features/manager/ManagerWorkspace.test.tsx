@@ -31,6 +31,10 @@ beforeEach(() => {
   request.mockReset();
   request.mockImplementation(async (path, options) => {
     if (path === "/manager/projects") return json([projectA, projectB]);
+    if (path.endsWith("/staffing-progress")) return json({
+      needed: 0, accepted: 0, pending: 0, declined: 0, remaining: 0, assignments: 0, roles: [],
+    });
+    if (path.endsWith("/read")) return new Response(null, { status: 204 });
     if (path === "/skills") return json([{ id: 5, name: "Python" }]);
     if (path === "/manager/projects/7/recommendations") return json(results(7));
     if (path === "/manager/projects/8/recommendations") return json(results(8));
@@ -362,13 +366,13 @@ it("keeps confirmed reload results from crossing into a newly selected project",
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-it("supports keyboard navigation without issuing API requests", async () => {
+it("supports keyboard navigation through all project tabs without mutating data", async () => {
   await open();
   const overview = screen.getByRole("tab", { name: "Overview" }); overview.focus();
   fireEvent.keyDown(overview, { key: "ArrowRight" });
   expect(screen.getByRole("tab", { name: "Requirements" })).toHaveFocus();
   fireEvent.keyDown(screen.getByRole("tab", { name: "Requirements" }), { key: "End" });
-  expect(screen.getByRole("tab", { name: "Staffing" })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "Timeline" })).toHaveFocus();
   expect(mutations()).toHaveLength(0);
 });
 
@@ -401,4 +405,313 @@ it("prevents starting an edit while a collection refresh could replace the saved
   });
   await userEvent.click(screen.getByRole("button", { name: "Save project" }));
   await screen.findByText("Portal A saved successfully.");
+});
+
+it("invites a selected directory employee using an owned project, role, allocation, and message", async () => {
+  const respond = request.getMockImplementation()!;
+  request.mockImplementation(async (path, options) => {
+    if (path === "/manager/projects") return json([projectA, {
+      ...projectB, staffing: [{ role: "Reviewer", seniority: "Mid-level", headcount: 1 }],
+    }]);
+    if (path === "/manager/employees?q=Sam+Rivera") return json([
+      { employee_id: 51, display_name: "Sam Rivera", job_title: "Engineer", seniority: "MID" },
+      { employee_id: 52, display_name: "Sam Rivera", job_title: "QA Engineer", seniority: "SENIOR" },
+    ]);
+    if (path === "/manager/projects/8/invitations") return json({ id: 1, status: "PENDING", invited_at: "2026-11-24T10:00:00Z" }, 201);
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open();
+  await selectTab("Staffing");
+  const search = screen.getByRole("region", { name: "Employee Search" });
+  const criteria = screen.getByLabelText("Recommendation criteria");
+  expect(criteria.previousElementSibling).toBe(search);
+  expect(screen.queryByRole("button", { name: "Search Employees" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Required allocation (%)"), { target: { value: "45" } });
+  await user.type(within(search).getByLabelText("Employee name"), "  Sam Rivera  ");
+  await user.click(within(search).getByRole("button", { name: "Search" }));
+  const matches = await within(search).findAllByRole("button", { name: /Invite Sam Rivera.*Employee #/ });
+  expect(matches).toHaveLength(2);
+  expect(within(search).getByText(/QA Engineer.*SENIOR/)).toBeVisible();
+  await user.click(matches[1]);
+  const modal = within(screen.getByRole("dialog", { name: "Invite employee" }));
+  const send = modal.getByRole("button", { name: "Send invitation" });
+  expect(modal.getByLabelText("Project", { exact: true })).toHaveValue("7");
+  expect(modal.getByLabelText("Project role")).toHaveValue("0");
+  expect(modal.getByLabelText("Allocation (%)")).toHaveValue(45);
+  await user.selectOptions(modal.getByLabelText("Project", { exact: true }), "8");
+  expect(send).toBeDisabled();
+  expect(modal.queryByRole("option", { name: "Engineer (Senior)" })).not.toBeInTheDocument();
+  await user.selectOptions(modal.getByLabelText("Project role"), "0");
+  const allocation = modal.getByLabelText("Allocation (%)");
+  await user.clear(allocation);
+  await user.type(allocation, "65");
+  await user.type(modal.getByLabelText("Message (optional)"), "Join the delivery team.");
+  await user.click(send);
+  expect(await modal.findByRole("status")).toHaveTextContent("A pending invitation was created for Sam Rivera");
+  const [, options] = request.mock.calls.find(([path]) => path === "/manager/projects/8/invitations")!;
+  expect(JSON.parse(String(options?.body))).toEqual({
+    employee_id: 52, project_version: 1, staffing_index: 0, role: "Reviewer", allocation: 65, message: "Join the delivery team.",
+  });
+});
+
+it("handles Enter, loading, empty, errors, and stale inline searches", async () => {
+  const respond = request.getMockImplementation()!;
+  let finishOld!: (value: Response) => void;
+  request.mockImplementation(async (path, options) => {
+    if (path === "/manager/employees?q=Slow") return new Promise(resolve => { finishOld = resolve; });
+    if (path === "/manager/employees?q=Empty") return json([]);
+    if (path === "/manager/employees?q=Error") return json({ detail: "Directory unavailable for this test" }, 503);
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open(); await selectTab("Staffing");
+  const search = within(screen.getByRole("region", { name: "Employee Search" }));
+  const input = search.getByPlaceholderText("Search employees by name...");
+  await user.type(input, "Slow{Enter}");
+  expect(search.getByRole("status")).toHaveTextContent("Searching employees");
+  await user.clear(input);
+  await user.type(input, "Empty{Enter}");
+  expect(await search.findByText("No employees found.")).toBeVisible();
+  await act(async () => finishOld(json([{ employee_id: 999, display_name: "Stale result" }])));
+  expect(search.queryByText("Stale result")).not.toBeInTheDocument();
+  await user.clear(input);
+  await user.type(input, "Error{Enter}");
+  expect(await search.findByRole("alert")).toHaveTextContent("Directory unavailable for this test");
+  await user.click(search.getByRole("button", { name: "Clear" }));
+  expect(input).toHaveValue("");
+  expect(search.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shows sent invitations for the selected project and reloads a finalized conversation", async () => {
+  const respond = request.getMockImplementation()!;
+  let status = "PENDING";
+  request.mockImplementation(async (path, options) => {
+    if (path === "/manager/projects/7/invitations") return json([{
+      id: 71, employee_name: "Fictional Invitee", role_name: "Engineer", allocation_percent: 45,
+      status, invited_at: "2026-11-25T02:00:00Z", latest_message: "Could we discuss dates?",
+    }]);
+    if (path === "/projects/invitations/71/messages") return json({ status, messages: [{
+      id: 1, sender_name: "Fictional Invitee", outgoing: false, body: "Could we discuss dates?", created_at: "2026-11-25T02:02:00Z",
+    }] });
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open(); await selectTab("Staffing");
+  await user.click(screen.getByText("Sent Invitations", { exact: true }));
+  expect(await screen.findByText("Fictional Invitee")).toBeVisible();
+  expect(screen.getByText(/Engineer.*45% allocation.*Pending/)).toBeVisible();
+  status = "ACCEPTED";
+  await user.click(screen.getByRole("button", { name: "Refresh invitations" }));
+  expect(await screen.findByText(/Engineer.*Accepted/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "View conversation" }));
+  expect(within(await screen.findByRole("list", { name: "Conversation messages" })).getByText("Could we discuss dates?")).toBeVisible();
+  expect(screen.getByText(/Conversation is read-only/)).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+});
+
+it("opens a manager-wide inbox and clears the unread badge after the thread loads", async () => {
+  const respond = request.getMockImplementation()!;
+  request.mockImplementation(async (path, options) => {
+    if (path.startsWith("/manager/invitations?")) return json({ has_more: false, unread_count: 1, items: [
+      { id: 81, employee_name: "Employee One", project_name: "Portal A", role_name: "Engineer",
+        allocation_percent: 50, status: "PENDING", latest_message: "A reply", unread: true, last_activity: "2026-11-25T02:00:00Z" },
+      { id: 82, employee_name: "Employee Two", project_name: "Portal B", role_name: "Reviewer",
+        allocation_percent: 20, status: "ACCEPTED", latest_message: null, unread: false, last_activity: "2026-11-25T01:00:00Z" },
+    ] });
+    if (path === "/projects/invitations/81/messages") return json({ status: "PENDING", messages: [
+      { id: 91, sender_name: "Employee One", outgoing: false, body: "A reply", created_at: "2026-11-25T02:00:00Z" },
+    ] });
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open();
+  await user.click(screen.getByRole("button", { name: "Invitations / Inbox" }));
+  const inbox = within(screen.getByRole("region", { name: "Invitations / Inbox" }));
+  expect(await inbox.findByText("Portal A")).toBeVisible();
+  expect(inbox.getByText("Portal B")).toBeVisible();
+  expect(screen.getByLabelText("1 unread conversations")).toBeVisible();
+  await user.click(inbox.getByRole("button", { name: "Reply" }));
+  expect(await inbox.findByRole("list", { name: "Conversation messages" })).toBeVisible();
+  expect(screen.queryByLabelText("1 unread conversations")).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledWith("/manager/invitations/81/read", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ message_id: 91 }),
+  }));
+  await user.click(screen.getByRole("button", { name: /^Projects$/ }));
+  expect(screen.getByRole("heading", { name: "Portal A" })).toBeVisible();
+});
+
+it("shows role progress and selects the existing recommendation role", async () => {
+  const respond = request.getMockImplementation()!;
+  request.mockImplementation(async (path, options) => {
+    if (path === "/manager/projects") return json([{ ...projectA, staffing: [
+      ...projectA.staffing, { role: "Reviewer", headcount: 2, seniority: "Mid-level" },
+    ] }, projectB]);
+    if (path === "/manager/projects/7/invitations") return json([{
+      id: 504, employee_name: "Invited Reviewer", role_name: "Reviewer", allocation_percent: 50,
+      status: "PENDING", invited_at: "2026-11-25T02:00:00Z", latest_message: null,
+    }]);
+    if (path.endsWith("/staffing-progress")) return json({
+      needed: 3, accepted: 1, pending: 3, declined: 1, remaining: 2, assignments: 0,
+      roles: [{ role: "Reviewer", staffing_index: 1, needed: 2, accepted: 0, pending: 3, declined: 1, remaining: 2 }],
+    });
+    return respond(path, options);
+  });
+  await open();
+  const tabs = screen.getByRole("tablist", { name: "Project sections" });
+  expect(within(tabs).getAllByRole("tab").map(tab => tab.textContent)).toEqual([
+    "Overview", "Requirements", "Staffing", "Staffing Progress", "Timeline",
+  ]);
+  await selectTab("Requirements");
+  await selectTab("Staffing");
+  expect(screen.queryByRole("region", { name: "Team Staffing Overview" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Suitable employees" })).toBeVisible();
+  await selectTab("Staffing Progress");
+  expect(screen.queryByRole("heading", { name: "Suitable employees" })).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Selected project")).toHaveValue("7");
+  const overview = within(screen.getByRole("region", { name: "Team Staffing Overview" }));
+  expect(await overview.findByText(/1 \/ 3 accepted/)).toBeVisible();
+  expect(overview.getByText("Confirmed assignments")).toBeVisible();
+  await userEvent.click(overview.getByRole("button", { name: /Find candidates for Reviewer/ }));
+  expect(screen.getByRole("tab", { name: "Staffing" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByLabelText("Staffing role")).toHaveValue("1");
+  await selectTab("Staffing Progress");
+  await userEvent.click(await screen.findByRole("button", { name: "View invitations for Reviewer" }));
+  expect(screen.getByRole("tab", { name: "Staffing" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByText("Invited Reviewer")).toBeVisible();
+  expect(screen.getByLabelText("Selected project")).toHaveValue("7");
+});
+
+it("requires date consent before confirming a manager assignment and refreshes progress", async () => {
+  const respond = request.getMockImplementation()!;
+  const dates = { project_version: 1, start_date: "2027-01-04", end_date: "2027-01-29" };
+  let proposal: null | (typeof dates & { proposal_id: string; accepted_at: string | null }) = null;
+  let assigned = false;
+  request.mockImplementation(async (path, options) => {
+    if (path.endsWith("/staffing-progress")) return json({
+      needed: 1, accepted: 1, pending: 0, declined: 0, remaining: 0, assignments: assigned ? 1 : 0, roles: [],
+    });
+    if (path.endsWith("/assignment-candidates")) return json([{
+      id: 41, employee_name: "Candidate Forty One", role_name: "Engineer", allocation_percent: 50, assignment_id: null,
+    }]);
+    if (path.endsWith("/assignment-preview")) return json({
+      ...dates, employee_name: "Candidate Forty One", project_name: "Portal A", role_name: "Engineer",
+      allocation_percent: 50, minimum_percent: 100, blockers: [], warnings: [], proposal,
+    });
+    if (path.endsWith("/assignment-proposal")) {
+      proposal = { ...dates, proposal_id: "fixture-proposal", accepted_at: null };
+      return new Response(null, { status: 204 });
+    }
+    if (path.endsWith("/assignment")) { assigned = true; return json({ assignment_id: 90 }); }
+    return respond(path, options);
+  });
+  await open();
+  const user = userEvent.setup();
+  await selectTab("Staffing Progress");
+  await user.click(screen.getByText("Accepted invitations", { selector: "summary" }));
+  await user.click(await screen.findByRole("button", { name: "Confirm Assignment for Candidate Forty One" }));
+  const modal = within(screen.getByRole("dialog", { name: "Confirm Assignment" }));
+  const confirm = await modal.findByRole("button", { name: "Confirm assignment" });
+  expect(confirm).toBeDisabled();
+  expect(modal.getByText(/Accepted terms: Engineer, 50%/)).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "Request date consent" }));
+  expect(await modal.findByText(/Awaiting employee confirmation/)).toBeVisible();
+  expect(confirm).toBeDisabled();
+  proposal = { ...dates, proposal_id: "fixture-proposal", accepted_at: "2026-11-25T02:00:00Z" };
+  await user.click(modal.getByRole("button", { name: "Check availability" }));
+  expect(await modal.findByText("Employee confirmed these dates.")).toBeVisible();
+  await user.click(confirm);
+  expect(await screen.findByText("Assignment confirmed for Candidate Forty One.")).toBeVisible();
+  expect(screen.getByText("Assigned")).toBeVisible();
+  expect(screen.getByText("Confirmed assignments").nextElementSibling).toHaveTextContent("1");
+});
+
+it.each([
+  { action: "Cancel", status: "CANCELLED" },
+  { action: "Complete", status: "COMPLETED" },
+])("keeps current terms during consent and requires confirmation before $action", async ({ action, status }) => {
+  const respond = request.getMockImplementation()!;
+  let phase = "ACTIVE";
+  let change: number | null = null;
+  request.mockImplementation(async (path, options) => {
+    if (path === "/manager/projects/7/assignments") return json([{
+      id: 801, employee_name: "Lifecycle Employee", role: "Engineer",
+      start_date: "2026-11-14", end_date: "2027-02-20", allocation_percent: 60,
+      status: phase, lifecycle_version: 1, project_version: 1,
+      pending_change_id: change, proposed_start_date: "2026-11-14",
+      proposed_end_date: "2027-02-20", proposed_allocation: 80,
+    }]);
+    if (path === "/manager/assignments/801/changes") {
+      change = 61;
+      return json({ change_id: change });
+    }
+    if (path === "/manager/assignments/801/finalize") {
+      phase = status; change = null;
+      return new Response(null, { status: 204 });
+    }
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open(); await selectTab("Staffing Progress");
+  await user.click(screen.getByText("Confirmed Assignments", { selector: "summary" }));
+  await user.click(await screen.findByRole("button", { name: "Edit assignment for Lifecycle Employee" }));
+  fireEvent.change(screen.getByLabelText("Allocation (%)"), { target: { value: "80" } });
+  await user.click(screen.getByRole("button", { name: "Request consent" }));
+  expect(await screen.findByText(/Awaiting employee consent.*80%/)).toBeVisible();
+  expect(screen.getByText(/Engineer.*60% allocation.*ACTIVE/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: `${action} assignment for Lifecycle Employee` }));
+  expect(request.mock.calls.some(([path]) => path.endsWith("/finalize"))).toBe(false);
+  if (action === "Cancel") await user.type(screen.getByLabelText("Reason (optional)"), "Schedule changed");
+  await user.click(screen.getByRole("button", { name: `Confirm ${action.toLowerCase()}` }));
+  expect(await screen.findByText(new RegExp(`Engineer.*60% allocation.*${status}`))).toBeVisible();
+  expect(request).toHaveBeenCalledWith("/manager/assignments/801/finalize", expect.objectContaining({
+    body: JSON.stringify({ assignment_version: 1, action: status, ...(action === "Cancel" ? { reason: "Schedule changed" } : {}) }),
+  }));
+  expect(screen.queryByRole("button", { name: "Edit assignment for Lifecycle Employee" })).not.toBeInTheDocument();
+});
+
+it("renders the owned project timeline, an accessible date list, and adjacent windows", async () => {
+  const respond = request.getMockImplementation()!;
+  const windows: string[] = [];
+  request.mockImplementation(async (path, options) => {
+    if (path.startsWith("/manager/projects/7/staffing-calendar?")) {
+      const query = new URLSearchParams(path.split("?")[1]);
+      const start = query.get("start")!;
+      const end = query.get("end")!;
+      windows.push(start);
+      return json({ project_id: 7, project_start: projectA.start_date, project_end: projectA.end_date,
+        start, end, timezone: "Asia/Manila", as_of: "2026-11-25T01:00:00Z",
+        assignments: windows.length === 1 ? [{
+          assignment_id: 10, employee_name: "Timeline Employee", role: "Engineer", allocation_percent: 60,
+          status: "ACTIVE", scheduled_start: start, scheduled_end: end, effective_end: null,
+          visible_start: start, visible_end: end, interval_note: null,
+        }, {
+          assignment_id: 11, employee_name: "Legacy Employee", role: "Reviewer", allocation_percent: null,
+          status: "COMPLETED", scheduled_start: null, scheduled_end: null, effective_end: null,
+          visible_start: null, visible_end: null, interval_note: "Assignment interval could not be verified.",
+        }] : [],
+      });
+    }
+    return respond(path, options);
+  });
+  const user = userEvent.setup();
+  await open();
+  expect(windows).toHaveLength(0);
+  await selectTab("Timeline");
+  const calendar = within(screen.getByRole("region", { name: "Staffing timeline" }));
+  const fallback = within(await calendar.findByRole("list", { name: "Assignment date details" }));
+  expect(fallback.getByText("Timeline Employee")).toBeInTheDocument();
+  expect(fallback.getByText(/Scheduled: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/)).toBeInTheDocument();
+  expect(fallback.getByText("Assignment interval could not be verified.")).toBeInTheDocument();
+  const graph = calendar.getByRole("region", { name: "Scrollable assignment timeline" });
+  expect(graph).toHaveAttribute("tabindex", "0");
+  expect(graph.querySelectorAll(".project-timeline-bar")).toHaveLength(1);
+  expect(graph.querySelector(".project-timeline-bar")).toHaveTextContent("Active · 60%");
+  expect(graph.querySelectorAll(".project-timeline-header .project-timeline-weekend")).toHaveLength(8);
+  await user.click(calendar.getByRole("button", { name: "Next 28 days" }));
+  expect(await calendar.findByText("No confirmed assignments in this window.")).toBeVisible();
+  expect((Date.parse(windows[1]) - Date.parse(windows[0])) / 86_400_000).toBe(28);
+  await user.click(calendar.getByRole("button", { name: "Previous 28 days" }));
+  expect(windows[2]).toBe(windows[0]);
+  expect(screen.getByLabelText("Selected project")).toHaveValue("7");
 });

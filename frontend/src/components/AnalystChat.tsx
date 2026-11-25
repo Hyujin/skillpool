@@ -189,9 +189,9 @@ export default function AnalystChat({ projectId, criteria, results, outdated, on
     </div>;
   }
 
-  function renderDetails(response: AnalystTurn) {
-    return !!response.details.length && <details><summary>Details</summary>
-      <ul>{response.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
+  function renderDetails(response: AnalystTurn, allowSummaryExpansion = false) {
+    return (allowSummaryExpansion || !!response.details.length) && <details><summary>Details</summary>
+      {!!response.details.length && <ul>{response.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>}
     </details>;
   }
 
@@ -200,70 +200,77 @@ export default function AnalystChat({ projectId, criteria, results, outdated, on
   const displayedAnalysis = latestAnalysis?.response;
   const proposal = latestMessage?.response.proposal;
   return <section className="gemma-analysis analyst-chat" aria-label="Gemma AI Analyst">
-    <div className="workspace-section-heading"><h2>Gemma staffing analysis</h2><span className="workspace-badge">Local · Gemma 3 4B</span></div>
-    {!ready && <div className="manager-state manager-state--warning">
-      <p role={outdated ? "status" : undefined}>{outdated ? "Staffing evidence is outdated. Refresh recommendations before continuing."
-        : "Generate staffing recommendations first."}</p>
-    </div>}
-    {displayedAnalysis && <section className="analyst-latest" aria-label="Latest analysis">
-      <h3>Latest analysis</h3><p>{displayedAnalysis.summary}</p>{renderDetails(displayedAnalysis)}
-      <button type="button" onClick={() => void copy(displayedAnalysis)}>Copy analysis</button>
-    </section>}
-    {ready && !displayedAnalysis && !latestAnalysis?.error && <p role="status">Preparing staffing analysis…</p>}
-    {latestAnalysis?.error && <div role="status"><p>Gemma analysis is unavailable.</p>
-      <button type="button" onClick={() => {
-        analyzed.current.delete(identity); setAutomatic(null); setRetryAnalysis(value => value + 1);
-      }}>Retry analysis</button>
-    </div>}
-    {!!history.length && <div className="analyst-transcript" role="log" aria-label="Staffing conversation"
+    <header className="analyst-panel-header">
+      <div className="workspace-section-heading"><h2>Gemma staffing analysis</h2><span className="workspace-badge">Local · Gemma 3 4B</span></div>
+      {!ready && <div className="manager-state manager-state--warning">
+        <p role={outdated ? "status" : undefined}>{outdated ? "Staffing evidence is outdated. Refresh recommendations before continuing."
+          : "Generate staffing recommendations first."}</p>
+      </div>}
+      {ready && !displayedAnalysis && !latestAnalysis?.error && <p role="status">Preparing staffing analysis…</p>}
+      {latestAnalysis?.error && <div role="status"><p>Gemma analysis is unavailable.</p>
+        <button type="button" onClick={() => {
+          analyzed.current.delete(identity); setAutomatic(null); setRetryAnalysis(value => value + 1);
+        }}>Retry analysis</button>
+      </div>}
+    </header>
+    <div className="analyst-transcript" role="log" aria-label="Staffing conversation"
       tabIndex={0} ref={transcript} onScroll={event => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         nearBottom.current = scrollHeight - scrollTop - clientHeight <= 48;
       }}>
+      {displayedAnalysis && <section className="analyst-latest" aria-label="Latest analysis">
+        <div className="analyst-latest-heading">
+          <h3>Latest analysis</h3>
+          <button type="button" onClick={() => void copy(displayedAnalysis)}>Copy analysis</button>
+        </div>
+        <p>{displayedAnalysis.summary}</p>{renderDetails(displayedAnalysis, true)}
+      </section>}
       {history.map(message => <div key={message.response.message_id}>
         {message.response.continued_from_conversation_id && <p className="analyst-segment-boundary" role="separator"
           aria-label="Conversation continued with context">Conversation continued with context</p>}
         {renderMessage(message)}
       </div>)}
-    </div>}
-    {latestMessage && proposal && dismissedProposal !== latestMessage.response.message_id && latestMessage.identity === identity &&
-      <RefinementProposal key={latestMessage.response.message_id} response={{ ...latestMessage.response, proposal }} criteria={criteria}
-        role={results?.staffing_role ?? "Selected role"} disabled={!ready || loading || expired}
-        onApply={async confirmed => {
-          const applied = await onApply(latestMessage.response, confirmed);
-          if (applied) { setThread(null); setReply(null); setHalt(null); }
-          return applied;
-        }}
-        onCancel={() => setDismissedProposal(latestMessage.response.message_id)} />}
-    {ready && <div className="analyst-actions" aria-label="Suggested questions">
-      {suggestions.slice(0, 4).map(question => <button type="button" key={question} disabled={loading || expired}
-        onClick={() => choose(question)}>{question}</button>)}
-    </div>}
-    {loading && <p role="status">Gemma is reviewing staffing evidence…</p>}
-    {status && <p className="manager-error" role="alert">{status}</p>}
-    {storageUnavailable && <div className="analyst-actions">
-      <p className="manager-error" role="alert">The conversation service is temporarily unavailable. Your draft is still here. Retry when the service is back.</p>
-      <button type="button" disabled={loading || !ready || !draft.trim()} onClick={() => void send(atLimit)}>
-        Retry question
-      </button>
-    </div>}
-    {copyStatus && <p role="status">{copyStatus}</p>}
-    {expired && <div className="analyst-actions">
-      {atLimit && !storageUnavailable && <button type="button" disabled={loading || !ready} onClick={() => void send(true)}>Continue with context</button>}
-      <button type="button" disabled={loading} onClick={() => {
-        setThread(null); setReply(null); setHalt(null); setStatus(""); setStorageFailure(null); retry.current = null;
-      }}>Start fresh</button>
-    </div>}
-    <form className="analyst-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-      {currentReply && <div className="analyst-reply-context">
-        <span>Replying to: {currentReply.response.summary}</span>
-        <button type="button" disabled={expired} onClick={() => { setReply(null); input.current?.focus(); }}>Clear reply</button>
+      {latestMessage && proposal && dismissedProposal !== latestMessage.response.message_id && latestMessage.identity === identity &&
+        <RefinementProposal key={latestMessage.response.message_id} response={{ ...latestMessage.response, proposal }} criteria={criteria}
+          role={results?.staffing_role ?? "Selected role"} disabled={!ready || loading || expired}
+          onApply={async confirmed => {
+            const applied = await onApply(latestMessage.response, confirmed);
+            if (applied) { setThread(null); setReply(null); setHalt(null); }
+            return applied;
+          }}
+          onCancel={() => setDismissedProposal(latestMessage.response.message_id)} />}
+      {loading && <p role="status">Gemma is reviewing staffing evidence…</p>}
+      {status && <p className="manager-error" role="alert">{status}</p>}
+      {storageUnavailable && <div className="analyst-actions">
+        <p className="manager-error" role="alert">The conversation service is temporarily unavailable. Your draft is still here. Retry when the service is back.</p>
+        <button type="button" disabled={loading || !ready || !draft.trim()} onClick={() => void send(atLimit)}>
+          Retry question
+        </button>
       </div>}
-      <label>Ask about staffing
-        <textarea ref={input} rows={2} maxLength={500} value={draft} disabled={!ready || loading || expired}
-          onChange={event => setDraft(event.target.value)} />
-      </label>
-      <button type="submit" className="manager-primary" disabled={!ready || loading || expired || !draft.trim()}>Send</button>
-    </form>
+      {copyStatus && <p role="status">{copyStatus}</p>}
+      {expired && <div className="analyst-actions">
+        {atLimit && !storageUnavailable && <button type="button" disabled={loading || !ready} onClick={() => void send(true)}>Continue with context</button>}
+        <button type="button" disabled={loading} onClick={() => {
+          setThread(null); setReply(null); setHalt(null); setStatus(""); setStorageFailure(null); retry.current = null;
+        }}>Start fresh</button>
+      </div>}
+    </div>
+    <div className="analyst-footer">
+      {ready && <div className="analyst-actions" aria-label="Suggested questions">
+        {suggestions.slice(0, 4).map(question => <button type="button" key={question} disabled={loading || expired}
+          onClick={() => choose(question)}>{question}</button>)}
+      </div>}
+      <form className="analyst-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+        {currentReply && <div className="analyst-reply-context">
+          <span>Replying to: {currentReply.response.summary}</span>
+          <button type="button" disabled={expired} onClick={() => { setReply(null); input.current?.focus(); }}>Clear reply</button>
+        </div>}
+        <label>Ask about staffing
+          <textarea ref={input} rows={2} maxLength={500} value={draft} disabled={!ready || loading || expired}
+            onChange={event => setDraft(event.target.value)} />
+        </label>
+        <button type="submit" className="manager-primary" disabled={!ready || loading || expired || !draft.trim()}>Send</button>
+      </form>
+    </div>
   </section>;
 }

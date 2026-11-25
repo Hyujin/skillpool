@@ -1,0 +1,19 @@
+.invitation-dialog {
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.invitation-dialog::backdrop { background: var(--overlay); }
+.invitation-dialog h2 { margin: 0 0 12px; font-size: 20px; }
+.invitation-dialog p { margin: 0 0 12px; }
+.invitation-form, .invitation-form fieldset { display: grid; gap: 12px; }
+.invitation-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.invitation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.invitation-blockers { margin: 0 0 12px; padding-inline-start: 20px; color: var(--warning-text); }

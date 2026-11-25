@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:ci": "vitest run --reporter=default --reporter=junit --outputFile=test-results/frontend.xml",
+    "test:timeline:browser": "npm run build && node --test scripts/timeline-layout.test.mjs",
     "test:watch": "vitest",
     "preview": "vite preview",
     "screenshots": "node scripts/screenshots/capture.mjs",

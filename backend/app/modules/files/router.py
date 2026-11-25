@@ -34,7 +34,7 @@ from pathlib import Path
 from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Employee, EmployeeFile
 
-router = APIRouter(prefix="/employees/me/files", tags=["files"])
+router = APIRouter(prefix="/employees/me/files", tags=["Files"])
 
 logger = logging.getLogger(__name__)
 
