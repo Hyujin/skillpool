@@ -586,7 +586,7 @@ def test_workforce_analytics_aggregates_only_the_authorized_roster_and_owned_dem
     data = request(client, "GET", url).json()
     assert data["roster_count"] == 2 and data["timezone"] == "Asia/Manila"
     assert data["skills"] == [{"skill": "Python", "employees": 2}, {"skill": "SQL", "employees": 1}]
-    assert data["certification"] == {"verified": 1, "uncertain": 1, "no_records": 0}
+    assert data["certification"] == {"within_recorded_dates": 1, "uncertain": 1, "no_records": 0}
     assert data["incomplete_plans"] == 1
     assert data["demand"] == [{"skill": "Python", "planned_positions": 3, "available_holders": 0, "unverified_holders": 1}]
     assert all(value not in dumps(data) for value in ("Fixture Employee", "Private Skill", "credential", "Confidential", "employee_id"))
@@ -603,7 +603,7 @@ def test_workforce_analytics_aggregates_only_the_authorized_roster_and_owned_dem
     past = start - timedelta(days=20)
     historical = request(client, "GET", f"{base}?start={past}&end={past}").json()
     assert historical["roster_count"] == 0 and not historical["demand_available"]
-    assert historical["certification"]["verified"] == 0 and historical["demand"] == []
+    assert historical["certification"]["within_recorded_dates"] == 0 and historical["demand"] == []
     request(client, "GET", f"{base}?start={start}&end={start + timedelta(days=92)}", expected=422)
     with engine.begin() as db:
         db.exec_driver_sql("""
@@ -619,4 +619,46 @@ def test_workforce_analytics_aggregates_only_the_authorized_roster_and_owned_dem
     full_roster = request(client, "GET", url).json()
     assert full_roster["roster_count"] == 26
     assert full_roster["skills"][0] == {"skill": "Python", "employees": 26}
-    assert full_roster["certification"] == {"verified": 1, "uncertain": 1, "no_records": 24}
+    assert full_roster["certification"] == {"within_recorded_dates": 1, "uncertain": 1, "no_records": 24}
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+          UPDATE employee_projects SET assignment_status='ACTIVE', allocation_percent=10
+          WHERE project_id=3 AND employee_id=2;
+          UPDATE manager_project_briefs SET details='{"status":"Active","staffing":[
+            {"headcount":2,"skills":[{"skill_id":3,"priority":"mandatory"}]}]}' WHERE project_id=3;
+          INSERT INTO projects(id,name,created_by,source,version,start_date,end_date,created_at,status)
+          SELECT 4,'Empty plan',created_by,source,version,start_date,end_date,now(),status FROM projects WHERE id=3;
+          INSERT INTO manager_project_briefs SELECT 4,details FROM manager_project_briefs WHERE project_id=3;
+        """)
+    scoped = request(client, "GET", url + "&project_id=3&employee_id=4&q=Private&cursor=999").json()
+    assert scoped["roster_count"] == 1
+    assert scoped["skills"] == [{"skill": "Python", "employees": 1}, {"skill": "SQL", "employees": 1}]
+    assert scoped["summary"] == {"working_days": 5, "average_committed": 52, "average_remaining": 36}
+    assert scoped["demand"] == [{"skill": "SQL", "planned_positions": 2, "available_holders": 0, "unverified_holders": 0}]
+    assert "Confidential" not in dumps(scoped)
+    assert request(client, "GET", url).json()["roster_count"] == 26
+    empty = request(client, "GET", url + "&project_id=4").json()
+    assert empty["roster_count"] == 0 and empty["summary"]["average_committed"] is None
+    assert empty["demand"][0]["planned_positions"] == 2 and empty["demand"][0]["available_holders"] is None
+    for project_id in (2, 999):
+        request(client, "GET", url + f"&project_id={project_id}", expected=404)
+    for project_id in ("bogus", 0, 2147483648):
+        request(client, "GET", url + f"&project_id={project_id}", expected=422)
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+          UPDATE employee_projects SET allocation_percent=49 WHERE project_id=3 AND employee_id=2;
+          UPDATE manager_project_briefs SET details='{"status":"Active","staffing":[
+            {"headcount":2,"skills":[{"skill_id":3,"priority":"mandatory"},{"skill_id":1,"priority":"mandatory"}]}]}'
+          WHERE project_id=3;
+        """)
+    low_capacity = request(client, "GET", f"{base}?start={start + timedelta(days=2)}&end={end}&project_id=3").json()
+    assert low_capacity["summary"]["average_remaining"] == 1
+    assert [(row["skill"], row["available_holders"]) for row in low_capacity["demand"]] == [("Python", 1), ("SQL", 1)]
+    assert low_capacity["roster_count"] == 1
+    with engine.begin() as db:
+        db.execute(text("UPDATE employee_projects SET start_date=:past WHERE employee_id=2"), {"past": past})
+    historical_scope = request(client, "GET", f"{base}?start={past}&end={past + timedelta(days=4)}&project_id=3").json()
+    assert historical_scope["roster_count"] == 1
+    assert historical_scope["summary"]["average_committed"] is None
+    assert historical_scope["summary"]["average_remaining"] is None
+    assert "Confidential" not in dumps(historical_scope)

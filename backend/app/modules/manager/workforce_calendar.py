@@ -27,6 +27,7 @@ WITH roster AS (
   WHERE EXISTS (
     SELECT 1 FROM employee_projects x JOIN projects p ON p.id=x.project_id
     WHERE x.employee_id=e.id AND p.created_by=:manager AND p.source='manager'
+      AND (CAST(:roster_project AS integer) IS NULL OR p.id=:roster_project)
       AND x.assignment_status='ACTIVE' AND x.start_date<=x.end_date
       AND x.start_date<=:end AND x.end_date>=:start
   )
@@ -152,11 +153,11 @@ def calendar_workload(employee, start, end, today, include_details):
 
 
 def calendar_parameters(manager_id: int, start: date, end: date, today: date, *,
-                        cursor=0, search="%", role="%", employee_id=None, limit=None):
+                        cursor=0, search="%", role="%", employee_id=None, limit=None, roster_project=None):
     if not 0 <= (end - start).days < MAX_WINDOW_DAYS:
         raise HTTPException(422, f"Choose an inclusive window of 1 to {MAX_WINDOW_DAYS} days.")
     return dict(manager=manager_id, start=start, end=end, cursor=cursor, search=search, role=role,
-                employee=employee_id, limit=limit, historical=start < today,
+                employee=employee_id, limit=limit, roster_project=roster_project, historical=start < today,
                 history_cutoff=datetime.combine(today, datetime.min.time(), tzinfo=MANILA))
 
 

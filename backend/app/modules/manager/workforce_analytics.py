@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.modules.manager.assignment_history import DAY, manila_day
@@ -24,6 +25,7 @@ WITH capacity AS ({FACTS}), skill_records AS (
   SELECT p.start_date,p.end_date,b.details->'staffing' AS staffing
   FROM projects p LEFT JOIN manager_project_briefs b ON b.project_id=p.id
   WHERE p.created_by=:manager AND p.source='manager' AND :end>=:today
+    AND (CAST(:roster_project AS integer) IS NULL OR p.id=:roster_project)
     AND coalesce(b.details->>'status','') NOT IN ('Completed','Cancelled')
     AND (p.start_date IS NULL OR p.end_date IS NULL OR p.start_date>p.end_date
          OR (p.start_date<=:end AND p.end_date>=greatest(:start,:today)))
@@ -68,15 +70,20 @@ def skill_demand(plans, catalog):
     return demand, incomplete
 
 
-def workforce_analytics(db: Session, manager_id: int, start: date, end: date):
+def workforce_analytics(db: Session, manager_id: int, start: date, end: date, project_id: int | None = None):
+    if project_id is not None and not rows(db, """
+        SELECT id FROM projects WHERE id=:project AND created_by=:manager AND source='manager'
+    """, project=project_id, manager=manager_id).first():
+        raise HTTPException(404, "Manager project not found.")
     as_of = datetime.now(timezone.utc)
     today = manila_day(as_of)
-    data = rows(db, REPORT_FACTS, **calendar_parameters(manager_id, start, end, today), today=today).one()
+    data = rows(db, REPORT_FACTS, **calendar_parameters(
+        manager_id, start, end, today, roster_project=project_id), today=today).one()
     demand, incomplete_plans = skill_demand(data.plans, data.catalog)
     periods = list(windows(start, end, "week"))
     all_days = [[] for _ in periods]
     window_days = sum((start + DAY * offset).weekday() < 5 for offset in range((end - start).days + 1))
-    supply_available = start >= today and window_days > 0
+    supply_available = bool(data.people) and start >= today and window_days > 0
     distribution, supply, supply_unknown = Counter(), Counter(), Counter()
     skill_missing = certified = uncertain_cert = no_cert_records = 0
     for person in data.people:
@@ -97,12 +104,14 @@ def workforce_analytics(db: Session, manager_id: int, start: date, end: date):
             if 0 not in values:
                 (supply_unknown if None in values else supply).update(known_skills)
 
+    summary = summarize([day for bucket in all_days for day in bucket])
     return {
         "start": start, "end": end, "as_of": as_of, "timezone": "Asia/Manila",
         "roster_count": len(data.people), "without_recorded_skills": skill_missing,
         "skills": [{"skill": data.catalog[key], "employees": distribution[key]}
                    for key in sorted(distribution, key=lambda key: (data.catalog[key].casefold(), key))],
-        "certification": {"verified": certified, "uncertain": uncertain_cert, "no_records": no_cert_records},
+        "certification": {"within_recorded_dates": certified, "uncertain": uncertain_cert, "no_records": no_cert_records},
+        "summary": {key: summary[key] for key in ("working_days", "average_committed", "average_remaining")},
         "capacity": [{"start": first, "end": last,
                       **{key: value for key, value in summarize(days).items() if key != "average_other_committed"}}
                      for (first, last), days in zip(periods, all_days)],

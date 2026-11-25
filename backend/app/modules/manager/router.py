@@ -321,5 +321,6 @@ def manager_workforce_calendar(
 
 @router.get("/workforce-analytics")
 def manager_workforce_analytics(start: date, end: date, db: Session = Depends(get_db),
-                                manager: Employee = Depends(require_manager)):
-    return workforce_analytics(db, manager.id, start, end)
+                                manager: Employee = Depends(require_manager),
+                                project_id: int | None = Query(default=None, ge=1, le=2147483647)):
+    return workforce_analytics(db, manager.id, start, end, project_id)

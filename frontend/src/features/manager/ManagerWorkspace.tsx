@@ -91,7 +91,8 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
     <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}
       {view === "capacity" && <WorkforceCapacity />}
-      {view === "analytics" && <WorkforceAnalytics />}
+      {view === "analytics" && <WorkforceAnalytics projects={projects} projectsLoading={loading}
+        projectsError={loadError} onReloadProjects={reloadProjects} />}
       <div className="manager-project-content" hidden={view !== "projects"}>
       {selectedProjectId !== null ? <div className="manager-context-bar">
         <p><span className="manager-context-label">Projects</span><span aria-hidden="true"> / </span>Project workspace</p>
