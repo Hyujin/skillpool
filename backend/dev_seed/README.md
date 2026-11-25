@@ -203,3 +203,80 @@ This prints a detailed JSON report, never credentials. Use the chosen demo login
 password with `demo.employee001@example.com` (manager) or another active account.
 The command does not execute migrations, create application tables, or repair a
 conflicting namespace. Review any refusal before taking further action.
+
+## Staffing50 development dataset
+
+The separate `skillpool-staffing50-v1` namespace was seeded and verified on
+November 24, 2026 in PostgreSQL database `teyvatcore` in the `teyvatcore_db`
+Compose container. The 100 `[DEMO:v1]` employees and four other employees
+were retained. The legacy 100-person seeder above is a separate fixture.
+
+From `backend`, use the application's existing development configuration.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m dev_seed.staffing50
+.\.venv\Scripts\python.exe -B -m dev_seed.staffing50 --apply
+```
+
+The first command is read-only. The second creates or reuses exact fixture
+rows in a serializable transaction, validates them before committing, and
+rolls back on conflicts. To make new fixture accounts sign-in capable with
+a shared demo password, set `SKILLPOOL_STAFFING50_PASSWORD` before the **initial**
+apply. The completed run used randomly generated passwords that were discarded.
+Reruns preserve existing password hashes.
+
+The first run inserted 50 employees, 50 complete profile rows, 50 employment
+and availability rows, 50 fictional compensation rows, 261 skills, 50
+certifications, 50 historical and 18 active assignments, 12 leave requests,
+14 leave approvals, 150 leave balances, and 350 attendance entries.
+Capacity at the reference date is 100% for 25 employees, 50% for 10, and 0%
+for 15. Of the latter, eight are fully assigned and seven are on approved leave.
+
+The schema has no separate education, organizational team, or external
+employment-history records. Historical projects document prior delivery
+experience. Active employment and current compensation have open end dates.
+The lead manager has no reporting manager, project-based employees have no
+regularization date, and records have no uploads, invitations, or performance
+reviews. Credential links and contact details are fictional.
+
+### Recommendation counts
+
+Each cell reports **eligible / near match / qualified but unavailable**.
+Unavailable is a subset of near matches whose only blockers are scheduling
+or availability. Employees with non-active employment are excluded by the
+repository. Each row is an independent role evaluation.
+
+| Project | Role | 100% allocation, all | 50% allocation, all | 100% allocation, Staffing50 | 50% allocation, Staffing50 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SMile Toyota Etoss TS-5 (#6) | Frontend Engineer | 5 / 130 / 1 | 6 / 129 / 0 | 5 / 38 / 1 | 6 / 37 / 0 |
+| SMile Toyota Etoss TS-5 (#6) | Backend Engineer | 4 / 131 / 4 | 4 / 131 / 4 | 4 / 39 / 1 | 4 / 39 / 1 |
+| Aladin (#119) | Backend Engineer | 4 / 131 / 3 | 4 / 131 / 3 | 4 / 39 / 0 | 4 / 39 / 0 |
+| [DEMO:staffing50] Field Service Platform (#120) | Frontend Engineer | 5 / 130 / 1 | 6 / 129 / 0 | 5 / 38 / 1 | 6 / 37 / 0 |
+| [DEMO:staffing50] Field Service Platform (#120) | Backend Engineer | 8 / 127 / 5 | 8 / 127 / 5 | 8 / 35 / 1 | 8 / 35 / 1 |
+| [DEMO:staffing50] Field Service Platform (#120) | Full-stack Engineer | 9 / 126 / 9 | 13 / 122 / 5 | 9 / 34 / 5 | 13 / 30 / 1 |
+| [DEMO:staffing50] Field Service Platform (#120) | QA Engineer | 1 / 134 / 9 | 8 / 127 / 2 | 1 / 42 / 3 | 3 / 40 / 1 |
+| [DEMO:staffing50] Field Service Platform (#120) | Platform Engineer | 2 / 133 / 5 | 6 / 129 / 1 | 2 / 41 / 2 | 3 / 40 / 1 |
+| [DEMO:staffing50] Field Service Platform (#120) | Data Engineer | 16 / 119 / 13 | 21 / 114 / 8 | 13 / 30 / 6 | 17 / 26 / 2 |
+| [DEMO:staffing50] Field Service Platform (#120) | Product Designer / Business Analyst | 3 / 132 / 1 | 4 / 131 / 0 | 2 / 41 / 1 | 3 / 40 / 0 |
+
+The matcher returns HTTP 422 for the roles below because they have project
+skills but lack reviewed role-level skills. Their requirements were preserved.
+
+| Project | Roles blocked pending requirements review |
+| --- | --- |
+| SMile Toyota Etoss TS-5 (#6) | Fullstack Engineer |
+| [DEMO:v1] Harbor Claims Portal (#7) | Backend Engineer, Engineering Lead, Frontend Engineer, HR Specialist, Platform Engineer, QA Engineer |
+| [DEMO:v1] Cedar Retail Inventory (#8) | Backend Engineer, Frontend Engineer, HR Specialist, Platform Engineer, QA Engineer |
+| [DEMO:v1] Lighthouse Analytics (#9) | Backend Engineer, Data Engineer, Delivery Manager, Frontend Engineer, HR Specialist, Platform Engineer, QA Engineer, QA Lead |
+| [DEMO:v1] Orchard Booking Platform (#10) | Backend Engineer, Data Engineer, Delivery Manager, Frontend Engineer, QA Engineer, Systems Administrator |
+| [DEMO:v1] Meridian Data Pipeline (#11) | Backend Engineer, Delivery Manager, Frontend Engineer, Platform Engineer, QA Engineer |
+| [DEMO:v1] Atlas Support Hub (#12) | Backend Engineer, Delivery Manager, Frontend Engineer, Platform Engineer, QA Engineer |
+| [DEMO:v1] Aurora Customer Experience (#13) | Backend Engineer, Delivery Manager, Frontend Engineer, Platform Engineer, QA Engineer |
+| [DEMO:v1] Summit Identity Upgrade (#14) | Backend Engineer, Delivery Manager, Frontend Engineer, Platform Engineer, QA Engineer |
+| [DEMO:v1] Bamboo Partner Portal (#15) | Backend Engineer, QA Engineer |
+| [DEMO:v1] Coral Operations Dashboard (#16) | Backend Engineer, QA Engineer |
+| [DEMO:v1] River Onboarding Hub (#17) | Backend Engineer, QA Engineer |
+| [DEMO:v1] Vista Service Platform (#18) | Backend Engineer, QA Engineer |
+
+Service Desk Modernization is the active assignment project and has no open
+staffing roles. Field Service Platform is the new staffing demonstration.

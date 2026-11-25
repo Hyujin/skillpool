@@ -1,0 +1,47 @@
+Stage 3 — Employee Recommendations & AI Analysis
+Finishing up
+Deterministic employee matching, eligibility and capacity analysis, Gemma-assisted explanations, and manager-facing candidate comparison.
+
+Remaining work is to finalize and verify the comparison experience.
+
+
+
+Stage 4 — Team Composition
+
+NEXT PRIORITY
+
+Allow managers to assemble a proposed team from recommended employees, validate collective skill coverage, and detect overlapping allocations.
+
+Team proposals must remain separate from actual assignments.
+
+
+
+Stage 5 — Assignment Management
+
+Allow authorized managers to confirm assignments, adjust allocations, remove employees from projects, and update workforce availability.
+
+Include transactional validation and concurrency protection.
+
+
+
+Stage 6 — Workforce Planning Calendar
+
+Build a desktop-first timeline displaying project assignments, approved leave, utilization, and staffing gaps across project periods.
+
+
+
+Stage 7 — Workforce Analytics
+
+Introduce dashboards for skills distribution, employee utilization, available capacity, certification coverage, and demand-versus-supply reporting.
+
+
+
+Stage 8 — Production Readiness
+
+Review role-based permissions, audit logs, secrets management, input validation, deployment configuration, and end-to-end assignment tests.
+
+
+
+Stage 9 — Portfolio Presentation
+
+Polish the README, architecture diagrams, screenshots, demo instructions, API documentation, and deployment experience for recruiters and employers.

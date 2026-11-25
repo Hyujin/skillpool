@@ -1,6 +1,18 @@
 # [START] DAY6-STEP61: Projects functional tests
 
+from pathlib import Path
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def assignment_schema(db_session):
+    directory = Path(__file__).resolve().parents[1] / "migrations"
+    for name in ("002_manager_requirement_projections.sql", "004_workforce_schema.sql",
+                 "005_manager_invitations.sql", "008_assignment_confirmation.sql", "009_assignment_lifecycle.sql"):
+        sql = "\n".join(line for line in (directory / name).read_text(encoding="utf-8").splitlines()
+                        if line not in {"BEGIN;", "COMMIT;"})
+        db_session.connection().exec_driver_sql(sql, execution_options={"no_parameters": True})
 
 
 @pytest.fixture

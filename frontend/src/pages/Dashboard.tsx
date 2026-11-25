@@ -1,6 +1,9 @@
+import { useState } from "react";
+import ThemeControl from "../components/ThemeControl";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
 import { APP_NAME } from "../appIdentity";
+import EmployeeInvitationInbox from "../components/EmployeeInvitationInbox";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
 import CertificationsOverview from "../components/CertificationsOverview";
@@ -12,7 +15,7 @@ const sections = [
   { id: "profile", label: "My Profile" },
   { id: "qualifications", label: "Skills & Certifications" },
   { id: "experience", label: "Project Experience" },
-  { id: "inbox", label: "Project Invitations / Inbox", planned: true },
+  { id: "inbox", label: "Project Invitations / Inbox" },
   { id: "leave", label: "Leave Management", planned: true },
 ] as const;
 
@@ -22,6 +25,7 @@ const sectionPath = (section: Section) =>
 
 export default function Dashboard({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
   const [search] = useSearchParams();
+  const [assignmentRevision, setAssignmentRevision] = useState(0);
   const current = sections.find(item => item.id === search.get("section")) ?? sections[0];
   const { id: section, label } = current;
   const overview = section === "overview";
@@ -34,6 +38,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
           {APP_NAME}<span>Employee workspace</span>
         </Link>
         <div className="employee-header-actions">
+          <ThemeControl />
           {canManage && <Link to="/manager">Manager workspace</Link>}
           <button type="button" onClick={onLogout}>Sign Out</button>
         </div>
@@ -75,13 +80,13 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
               </ul>
             </section>
             <div className="employee-notices" hidden={!overview && section !== "inbox" && section !== "leave"}>
-              <section className="dashboard-panel employee-planned" aria-labelledby="employee-inbox" hidden={!overview && section !== "inbox"}>
+              <section className="dashboard-panel" aria-labelledby="employee-inbox" hidden={!overview}>
                 <div className="dashboard-section-header">
                   <h2 id="employee-inbox">Project invitations &amp; inbox</h2>
-                  <span className="dashboard-section-status">Coming soon</span>
                 </div>
-                <p>Project invitations and notifications will appear here when the inbox is available.</p>
+                <Link to={sectionPath("inbox")}>Open invitation inbox</Link>
               </section>
+              {section === "inbox" && <EmployeeInvitationInbox onAssignmentChanged={() => setAssignmentRevision(value => value + 1)} />}
               <section className="dashboard-panel employee-planned" aria-labelledby="employee-leave" hidden={!overview && section !== "leave"}>
                 <div className="dashboard-section-header">
                   <h2 id="employee-leave">Leave management</h2>
@@ -97,7 +102,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
               <CertificationsOverview />
             </div>
             <div hidden={!overview && section !== "experience"}>
-              <ProjectExperienceOverview />
+              <ProjectExperienceOverview assignmentRevision={assignmentRevision} />
             </div>
           </div>
         </div>

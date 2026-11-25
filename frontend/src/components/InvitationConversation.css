@@ -1,0 +1,39 @@
+.sent-invitations { margin: 10px 0; overflow-wrap: anywhere; }
+.sent-invitations > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.sent-invitation-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 23rem; overflow-y: auto; }
+.sent-invitation-list > li { border-top: 1px solid var(--border); padding: 8px 0; }
+.sent-invitation-list p { margin: 3px 0 6px; font-size: 13px; color: var(--text-muted); }
+.sent-invitation-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.invitation-thread { flex-basis: 100%; min-width: 0; margin: 8px 0; overflow-wrap: anywhere; }
+.invitation-thread > ol {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+.invitation-thread > ol > li {
+  justify-self: start;
+  max-width: 90%;
+  padding: 6px 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.invitation-thread > ol > li.invitation-message--outgoing { justify-self: end; background: var(--accent-subtle); }
+.invitation-thread time { color: var(--text-muted); font-size: 11px; }
+.invitation-thread li p { margin: 3px 0 0; white-space: pre-wrap; }
+.invitation-thread form { display: grid; gap: 6px; justify-items: start; }
+.invitation-thread form label { width: 100%; display: grid; gap: 4px; }
+.invitation-thread textarea {
+  width: 100%;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  padding: 6px;
+  font: inherit;
+  resize: vertical;
+}

@@ -398,6 +398,13 @@ class EmployeeProject(Base):
         nullable=False
     )
 
+    start_date: Mapped[date | None] = mapped_column(Date, deferred=True)
+    end_date: Mapped[date | None] = mapped_column(Date, deferred=True)
+    allocation_percent: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False), deferred=True)
+    assignment_status: Mapped[str] = mapped_column(String(25), server_default=text("'UNKNOWN'"), deferred=True)
+    # Migration 008 owns the foreign key and unique index on the SQL-managed invitation table.
+    source_invitation_id: Mapped[int | None] = mapped_column(BigInteger, deferred=True)
+
 # [END] MODEL-008
 
 

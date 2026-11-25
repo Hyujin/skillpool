@@ -20,7 +20,7 @@ export interface ProjectPayload extends Omit<ProjectBrief, "client_name" | "desc
   client_name: string | null; description: string | null; location: string | null;
 }
 export interface ManagerProject extends ProjectPayload { id: number; created_by: number; version: number }
-export type ManagerSection = "Overview" | "Requirements" | "Staffing";
+export type ManagerSection = "Overview" | "Requirements" | "Staffing" | "Staffing Progress" | "Timeline";
 export type RecommendationProject = Pick<ManagerProject, "id" | "version" | "name" | "staffing">;
 export interface AnalystCriteria {
   expected_version: number; staffing_index: number; required_allocation: number; limit: number;
@@ -41,6 +41,13 @@ export interface ApplyRefinementRequest extends AnalystCriteria {
   conversation_id: string; proposal_id: string; client_request_id: string;
   workforce_fingerprint: string; criteria_fingerprint: string; baseline_allocation: number; baseline_fingerprint: string;
   confirmed: ProposedRefinement;
+}
+export interface DirectoryEmployee {
+  employee_id: number; display_name: string; job_title: string | null; seniority: string | null;
+}
+export interface InvitationRequest {
+  employee_id: number; project_version: number; staffing_index: number;
+  role: string; allocation: number; message?: string;
 }
 export interface Candidate {
   refinement_evidence?: string[];
@@ -117,7 +124,23 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 const jsonRequest = (method: string, body: unknown, signal?: AbortSignal): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
 });
+export interface CalendarAssignment {
+  assignment_id: number; employee_name: string; role: string; allocation_percent: number | null;
+  status: string; scheduled_start: string | null; scheduled_end: string | null; effective_end: string | null;
+  visible_start: string | null; visible_end: string | null; interval_note: string | null;
+}
+export interface StaffingCalendar {
+  project_id: number; project_start: string | null; project_end: string | null;
+  start: string; end: string; timezone: string; as_of: string; assignments: CalendarAssignment[];
+}
 export const managerApi = {
+  staffingCalendar: (id: number, start: string, end: string, signal: AbortSignal) =>
+    request<StaffingCalendar>(`/manager/projects/${id}/staffing-calendar?${new URLSearchParams({ start, end })}`, { signal }),
+  searchEmployees: (name: string, signal?: AbortSignal) =>
+    request<DirectoryEmployee[]>(`/manager/employees?${new URLSearchParams({ q: name })}`, { signal }),
+  createInvitation: (projectId: number, payload: InvitationRequest) =>
+    request<{ id: number; status: "PENDING"; invited_at: string }>(
+      `/manager/projects/${projectId}/invitations`, jsonRequest("POST", payload)),
   applyRefinement: (id: number, payload: ApplyRefinementRequest, signal?: AbortSignal) =>
     request<RefinementResult>(`/manager/projects/${id}/recommendations/refinements`, jsonRequest("POST", payload, signal)),
   analystTurn: (id: number, payload: AnalystTurnRequest, signal?: AbortSignal) =>

@@ -4,13 +4,21 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.auth.router import get_current_employee, get_db
 from app.shared.models import Employee, ManagerProjectBrief, Project, Skill
+from app.modules.projects.invitation_chat import SentInvitation, list_sent_invitations
+from app.modules.manager.invitation_overview import InboxFilter, ReadCursor, manager_inbox, mark_read, staffing_progress
+from app.modules.manager.assignment_lifecycle import Modification, TerminalRequest, finalize, project_assignments, propose_change
+from app.modules.manager.staffing_calendar import StaffingCalendar, staffing_calendar
+from app.modules.manager.assignments import ProposedDates, ProposalReference, candidates, confirm, preview, propose
+from app.modules.manager.invitations import (
+    DirectoryEmployee, InvitationCreate, InvitationCreated, create_invitation, search_employees,
+)
 from app.modules.manager.service import persist
 from app.modules.manager.recommendations import recommend
 from app.modules.manager.recommendation_schemas import RecommendationRequest, RecommendationResponse
@@ -206,3 +214,92 @@ def project_refinement(payload: ApplyRequest, project_id: int = Path(ge=1, le=21
                        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
                        factory=Depends(get_analysis_session_factory)):
     return apply_refinement(factory, owner_id, credentials, project_id, payload)
+
+
+@router.get("/employees", response_model=list[DirectoryEmployee])
+def employee_directory(q: str = Query(min_length=2, max_length=100),
+                       db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(422, "Enter at least two characters to search.")
+    return search_employees(db, query)
+
+
+@router.get("/projects/{project_id}/invitations", response_model=list[SentInvitation])
+def sent_project_invitations(project_id: int = Path(ge=1, le=2147483647),
+                             db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return list_sent_invitations(db, manager.id, project_id)
+
+
+@router.post("/projects/{project_id}/invitations", response_model=InvitationCreated,
+             status_code=status.HTTP_201_CREATED)
+def invite_employee(payload: InvitationCreate, project_id: int = Path(ge=1, le=2147483647),
+                    db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return create_invitation(db, manager.id, project_id, payload)
+
+
+@router.get("/invitations")
+def invitation_inbox(state: InboxFilter = "all", q: str = Query(default="", max_length=100),
+                     page: int = Query(default=1, ge=1, le=100000),
+                     db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return manager_inbox(db, manager.id, state, q.strip(), page)
+
+
+@router.post("/invitations/{invitation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+def read_invitation_replies(payload: ReadCursor, invitation_id: int = Path(ge=1, le=9223372036854775807),
+                            db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    mark_read(db, manager.id, invitation_id, payload.message_id)
+
+
+@router.get("/projects/{project_id}/staffing-progress")
+def project_staffing_progress(project_id: int = Path(ge=1, le=2147483647),
+                              db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return staffing_progress(db, manager.id, project_id)
+
+
+@router.get("/projects/{project_id}/assignment-candidates")
+def assignment_candidates(project_id: int = Path(ge=1, le=2147483647),
+                          db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return [dict(row) for row in candidates(db, project_id, manager.id)]
+
+
+@router.post("/invitations/{invitation_id}/assignment-preview")
+def assignment_preview(dates: ProposedDates | None = None, invitation_id: int = Path(ge=1),
+                       db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return preview(db, invitation_id, manager.id, dates)
+
+
+@router.put("/invitations/{invitation_id}/assignment-proposal", status_code=204)
+def propose_assignment_dates(dates: ProposedDates, invitation_id: int = Path(ge=1),
+                             db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    propose(db, invitation_id, manager.id, dates)
+
+
+@router.post("/invitations/{invitation_id}/assignment")
+def confirm_assignment(reference: ProposalReference, invitation_id: int = Path(ge=1),
+                       db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return confirm(db, invitation_id, manager.id, reference)
+
+
+@router.get("/projects/{project_id}/assignments")
+def get_project_assignments(project_id: int = Path(ge=1, le=2147483647),
+                            db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return [dict(row) for row in project_assignments(db, project_id, manager.id)]
+
+
+@router.post("/assignments/{assignment_id}/changes")
+def request_assignment_change(payload: Modification, assignment_id: int = Path(ge=1, le=2147483647),
+                              db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return propose_change(db, assignment_id, manager.id, payload)
+
+
+@router.post("/assignments/{assignment_id}/finalize", status_code=204)
+def finalize_assignment(payload: TerminalRequest, assignment_id: int = Path(ge=1, le=2147483647),
+                        db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    finalize(db, assignment_id, manager.id, payload)
+
+
+@router.get("/projects/{project_id}/staffing-calendar", response_model=StaffingCalendar)
+def project_staffing_calendar(start: date, end: date, project_id: int = Path(ge=1, le=2147483647),
+                              db: Session = Depends(get_db), manager: Employee = Depends(require_manager)):
+    return staffing_calendar(db, project_id, manager.id, start, end)

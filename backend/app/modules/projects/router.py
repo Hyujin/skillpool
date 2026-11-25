@@ -8,11 +8,20 @@ Revision History:
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Path
-from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy.orm import Session, undefer
+from sqlalchemy import select, text
 
 
 from app.modules.auth.router import get_current_employee, get_db
+from app.modules.projects.invitation_chat import (
+    InvitationMessage, InvitationThread, MessageInput, read_thread, send_message,
+)
+from app.modules.manager.assignment_lifecycle import ChangeResponse, employee_changes, respond_to_change
+from app.modules.manager.assignments import ProposalReference, accept_dates
+from app.modules.projects.invitations import (
+    InboxInvitation, InvitationResponseInput, InvitationResponseResult,
+    list_invitations, respond_to_invitation,
+)
 from app.shared.models import Employee, EmployeeProject, Project
 from app.shared.schemas import EmployeeProjectCreate, ProjectUpdate
 
@@ -35,7 +44,10 @@ def get_my_projects(
     """Retrieve complete project details assigned to the employee."""
 
     results = db.execute(
-        select(Project, EmployeeProject)
+        select(Project, EmployeeProject).options(
+            undefer(EmployeeProject.start_date), undefer(EmployeeProject.end_date),
+            undefer(EmployeeProject.allocation_percent), undefer(EmployeeProject.assignment_status),
+        )
         .join(
             EmployeeProject,
             EmployeeProject.project_id == Project.id,
@@ -45,6 +57,19 @@ def get_my_projects(
         )
         .order_by(EmployeeProject.assigned_at.desc())
     ).all()
+
+    lifecycle = {
+        row.id: dict(row)
+        for row in db.execute(text("""
+            SELECT x.id,x.completed_at,x.cancelled_at,x.effective_end_date,x.cancellation_reason,
+                   change.id AS pending_change_id,change.proposed_start_date,change.proposed_end_date,
+                   change.proposed_allocation
+            FROM employee_projects x
+            JOIN projects p ON p.id=x.project_id AND p.source='manager'
+            LEFT JOIN assignment_change_requests change ON change.assignment_id=x.id AND change.status='PENDING'
+            WHERE x.employee_id=:employee
+        """), {"employee": current_employee.id}).mappings()
+    }
 
     return [
         {
@@ -62,6 +87,11 @@ def get_my_projects(
             "responsibilities": assignment.responsibilities,
             "assigned_at": assignment.assigned_at,
             "assignment_id": assignment.id,
+            "assignment_start_date": assignment.start_date,
+            "assignment_end_date": assignment.end_date,
+            "allocation_percent": assignment.allocation_percent,
+            "assignment_status": "CANCELLED" if assignment.assignment_status == "CANCELED" else assignment.assignment_status,
+            **{key: value for key, value in lifecycle.get(assignment.id, {}).items() if key != "id"},
         }
         for project, assignment in results
     ]
@@ -88,6 +118,7 @@ def create_my_project(
     )
 
     try:
+        db.execute(select(Employee.id).where(Employee.id == current_employee.id).with_for_update()).scalar_one()
         db.add(project)
         db.flush()
 
@@ -122,6 +153,47 @@ def create_my_project(
         "assigned_at": assignment.assigned_at,
     }
 # [END] PROJ-003
+
+@router.get("/me/invitations", response_model=list[InboxInvitation])
+def my_project_invitations(db: Session = Depends(get_db),
+                           employee: Employee = Depends(get_current_employee)):
+    return list_invitations(db, employee.id)
+
+
+@router.patch("/me/invitations/{invitation_id}", response_model=InvitationResponseResult)
+def respond_to_my_invitation(payload: InvitationResponseInput, invitation_id: int = Path(ge=1, le=9223372036854775807),
+                             db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    return respond_to_invitation(db, employee.id, invitation_id, payload)
+
+
+@router.post("/me/invitations/{invitation_id}/assignment-dates", status_code=204)
+def accept_my_assignment_dates(reference: ProposalReference, invitation_id: int = Path(ge=1),
+                               db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    accept_dates(db, invitation_id, employee.id, reference)
+
+
+@router.get("/me/assignment-changes")
+def my_assignment_changes(db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    return [dict(row) for row in employee_changes(db, employee.id)]
+
+
+@router.post("/me/assignment-changes/{change_id}/response", status_code=204)
+def respond_to_my_assignment_change(payload: ChangeResponse, change_id: int = Path(ge=1, le=9223372036854775807),
+                                    db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    respond_to_change(db, change_id, employee.id, payload)
+
+
+@router.get("/invitations/{invitation_id}/messages", response_model=InvitationThread)
+def invitation_messages(invitation_id: int = Path(ge=1, le=9223372036854775807),
+                        db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    return read_thread(db, employee, invitation_id)
+
+
+@router.post("/invitations/{invitation_id}/messages", response_model=InvitationMessage)
+def create_invitation_message(payload: MessageInput, invitation_id: int = Path(ge=1, le=9223372036854775807),
+                               db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+    return send_message(db, employee, invitation_id, payload)
+
 
 # [START] PROJ-004: Update employee-created project experience
 @router.patch("/me/{project_id}")

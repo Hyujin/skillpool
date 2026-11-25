@@ -1,17 +1,17 @@
 .employee-portal {
-  --employee-accent: #176b64;
-  --employee-border: #dce4ed;
-  --employee-muted: #52687d;
+  --employee-accent: var(--accent-text);
+  --employee-border: var(--border);
+  --employee-muted: var(--text-muted);
   --employee-gutter: clamp(14px, 2.2vw, 48px);
-  background: #f5f7fa;
-  color: #172c43;
+  background: var(--canvas);
+  color: var(--text);
   font: 14px/1.5 Inter, "Segoe UI", Arial, sans-serif;
 }
 
 .employee-portal [hidden] { display: none !important; }
 .employee-portal a { color: var(--employee-accent); }
 .employee-portal :is(a, button, input, select, textarea):focus-visible {
-  outline: 3px solid #3d9eaf;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -23,7 +23,7 @@
   gap: 12px 20px;
   padding: 16px var(--employee-gutter);
   border-bottom: 1px solid var(--employee-border);
-  background: white;
+  background: var(--surface);
 }
 
 .employee-portal .employee-brand {
@@ -48,9 +48,9 @@
   align-items: center;
   min-height: 40px;
   padding: 8px 14px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-control);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   color: inherit;
   font: inherit;
   font-weight: 600;
@@ -84,8 +84,8 @@
 .employee-nav small {
   padding: 1px 5px;
   border-radius: 4px;
-  background: #eaf0f4;
-  color: #40566c;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
   font-size: 10px;
 }
 
@@ -120,15 +120,15 @@
 .employee-portal .profile-section-header { margin-bottom: 16px; }
 .employee-portal .profile-identity { padding-bottom: 14px; }
 .employee-portal .profile-details { padding-top: 14px; gap: 10px; }
-.employee-portal .profile-role-badge { background: #e7f4f0; color: #176441; }
+.employee-portal .profile-role-badge { background: var(--success-surface); color: var(--success-text); }
 .employee-profile-link { margin-top: 16px; }
 .employee-profile-link:hover, .employee-header-actions button:hover {
-  background: #f0f7f5;
+  background: var(--accent-subtle);
   border-color: var(--employee-accent);
 }
 
-.employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button) { background: var(--employee-accent); }
-.employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button):hover:not(:disabled) { background: #125951; }
+.employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button) { background: var(--accent-solid); }
+.employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button):hover:not(:disabled) { background: var(--accent-hover); }
 .employee-planned h2 { font-size: 16px; margin: 0; }
 .employee-planned :is(p, ul) { color: var(--employee-muted); margin-block: 8px 0; }
 .employee-planned ul { padding-inline-start: 20px; }
@@ -149,3 +149,25 @@
     grid-template-columns: minmax(16rem, 3fr) minmax(0, 7fr);
   }
 }
+
+.employee-invitation-inbox > ul { list-style: none; margin: 0; padding: 0; }
+.employee-invitation-inbox > ul > li + li { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.employee-invitation-inbox h2 { margin: 0 0 6px; font-size: 16px; }
+.employee-invitation-inbox p { margin: 0 0 8px; color: var(--text-muted); }
+.employee-invitation-message { white-space: pre-wrap; }
+.employee-invitation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.employee-invitation-inbox button {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.employee-invitation-inbox button:hover:not(:disabled) { background: var(--surface-raised); }
+.employee-invitation-inbox button:disabled { opacity: .65; cursor: default; }
+
+.employee-assignment-changes { margin-bottom: 14px; }
+.employee-assignment-changes summary { cursor: pointer; font-weight: 600; }
+.employee-assignment-changes ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.employee-assignment-changes li { padding-block: 8px; border-bottom: 1px solid var(--border); }

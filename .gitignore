@@ -245,6 +245,11 @@ frontend/dist/
 !/backend/migrations/002_manager_requirement_projections.sql
 !/backend/migrations/003_analyst_conversation_store.sql
 !/backend/migrations/004_workforce_schema.sql
+!/backend/migrations/005_manager_invitations.sql
+!/backend/migrations/006_invitation_messages.sql
+!/backend/migrations/007_invitation_read_cursors.sql
+!/backend/migrations/008_assignment_confirmation.sql
+!/backend/migrations/009_assignment_lifecycle.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md

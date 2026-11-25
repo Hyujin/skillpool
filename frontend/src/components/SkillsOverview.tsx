@@ -550,11 +550,11 @@ function SkillsOverview({ expanded = false }: SkillsOverviewProps) {
                               zIndex: 20,
                               maxHeight: "220px",
                               overflowY: "auto",
-                              background: "var(--surface, #fff)",
-                              color: "#222",
-                              border: "1px solid #ccc",
+                              background: "var(--surface)",
+                              color: "var(--text)",
+                              border: "1px solid var(--border-control)",
                               borderRadius: "8px",
-                              boxShadow: "0 6px 18px rgba(0,0,0,0.12)",
+                              boxShadow: "0 6px 18px var(--shadow)",
                             }}
                           >
                             {filteredSkills.length > 0 ? (
