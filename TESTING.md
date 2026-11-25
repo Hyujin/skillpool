@@ -87,6 +87,24 @@ a database, or demo account credentials.
 These are component/integration tests, not full browser end-to-end tests.
 Browser layout, real HTTP integration, and production deployment are not covered.
 
+### Live Stage 7 analytics acceptance
+
+Use a fresh disposable loopback PostgreSQL instance with an empty
+`teyvatcore_test` database on a port other than 5432 or 5433. Create the ORM
+tables and apply `dev_seed/verification_schema.sql` and migrations 005, 008,
+and 009 to that disposable database. Configure the API's
+`SKILLPOOL_POSTGRES_*` connection settings, `POSTGRES_PASSWORD`, and test JWT
+settings. Set `TEST_DISPOSABLE_POSTGRES=1` and a randomly generated
+`SKILLPOOL_ACCEPTANCE_PASSWORD`, then run `python -m tests.stage7_browser_seed`
+from `backend`. The seed requires an empty employee table.
+
+Start FastAPI and a built frontend preview on separate unused loopback ports.
+Set `SKILLPOOL_ACCEPTANCE_API` and `SKILLPOOL_ACCEPTANCE_UI` to those origins.
+From `frontend`, run `node --test scripts/stage7-live.test.mjs`. Set
+`SCREENSHOT_BROWSER_CHANNEL=msedge` to use Edge. Playwright forwards the
+frontend's fixed API origin to the isolated live server. Login, data, and
+authorization responses all come from FastAPI and PostgreSQL.
+
 ## GitHub Actions
 
 Both workflows run on pushes and pull requests targeting `main`:

@@ -74,7 +74,9 @@ function Report({ data, projectId }: { data: AnalyticsReport; projectId: string 
     <p>Supply is limited to {projectId ? "the selected project’s authorized roster" : "your authorized portfolio roster"}.
       Employees with any verified positive free capacity on every working day count once per recorded skill. Employees and planned positions can appear in multiple rows.
       Planned positions include filled seats. These counts do not establish staffing feasibility or a staffing gap.</p>
-    {data.incomplete_plans > 0 && <p>{data.incomplete_plans} project plans have incomplete demand data. Position counts show recorded demand.</p>}
+    {data.incomplete_plans > 0 && <p>{data.incomplete_plans === 1
+      ? "1 project plan has incomplete demand data."
+      : `${data.incomplete_plans} project plans have incomplete demand data.`} Position counts show recorded demand.</p>}
     {!data.demand_available ? <p>Historical staffing plans are unavailable.</p> : data.demand.length ?
       <ReportTable label="Skill demand and roster supply" columns={["Mandatory skill", "Planned positions", "Available holders", "Unverified holders"]}>
         {data.demand.map(item => <tr key={item.skill}><th scope="row">{item.skill}</th><td>{item.planned_positions}</td>

@@ -206,7 +206,9 @@ flagged and past plans are unavailable. Employees and positions can appear
 under multiple skills, and planned positions include filled seats. Supply is
 unavailable for an empty roster. The report does not match candidates to roles or estimate staffing
 shortfalls from these unlike counts. It emits no employee identities,
-credential details, leave reasons, or foreign project information.
+credential details, leave reasons, or foreign project information. In small
+authorized rosters, aggregate values can still reveal an individual contribution,
+especially when someone compares overlapping windows.
 
 ## Verification and documentation
 
