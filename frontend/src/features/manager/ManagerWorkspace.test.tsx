@@ -148,6 +148,47 @@ it("clears stale free capacity while switching to unknown and non-working period
   expect(within(grid).queryAllByText(/^\d+(?:\.\d+)?%$/).map(value => value.textContent)).toEqual(["25%", "25%"]);
 });
 
+it("shows aggregate workforce reports and refreshes them when the date window changes", async () => {
+  const fallback = request.getMockImplementation()!;
+  const start = "2027-03-01";
+  const end = "2027-03-05";
+  const report = {
+    start, end, timezone: "Asia/Manila", roster_count: 3, without_recorded_skills: 1,
+    skills: [{ skill: "Python", employees: 2 }], certification: { verified: 1, uncertain: 1, no_records: 1 },
+    capacity: [{ start, end, working_days: 15, average_committed: 45, average_remaining: null,
+      minimum_remaining: null, unknown_days: 5 }],
+    incomplete_plans: 1, demand_available: true, supply_available: true,
+    demand: [{ skill: "Python", planned_positions: 4, available_holders: 1, unverified_holders: 1 }],
+  };
+  let attempts = 0;
+  request.mockImplementation(async (path, options) => {
+    if (!path.startsWith("/manager/workforce-analytics?")) return fallback(path, options);
+    if (++attempts === 1) return json(report);
+    expect(new URL(path, "http://fixture").searchParams.get("start")).toBe(start);
+    if (attempts === 2) return json({ detail: "Analytics unavailable" }, 503);
+    return json({ ...report, roster_count: 0, skills: [], demand: [], demand_available: false, incomplete_plans: 0 });
+  });
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "Analytics" }));
+  const panel = within(screen.getByRole("region", { name: "Workforce Analytics" }));
+  const capacity = await panel.findByRole("table", { name: "Weekly utilization and capacity" });
+  expect(within(capacity).getByText("45%")).toBeVisible();
+  expect(within(capacity).getAllByText("Unavailable")).toHaveLength(2);
+  expect(panel.getByRole("table", { name: "Recorded skills" })).toHaveTextContent("Python");
+  expect(panel.getByRole("table", { name: "Skill demand and roster supply" })).toHaveTextContent("Python");
+  expect(panel.getByText("1 of 3")).toBeVisible();
+  fireEvent.change(panel.getByLabelText("Start date"), { target: { value: start } });
+  fireEvent.change(panel.getByLabelText("End date"), { target: { value: end } });
+  fireEvent.click(panel.getByRole("button", { name: "Apply dates" }));
+  expect(panel.getByRole("status")).toHaveTextContent("Loading workforce analytics");
+  expect(panel.queryByText("45%")).toBeNull();
+  expect(await panel.findByRole("alert")).toHaveTextContent("Analytics unavailable");
+  await userEvent.click(panel.getByRole("button", { name: "Retry" }));
+  expect(await panel.findByText("No active owned-project roster overlaps this window.")).toBeVisible();
+  expect(panel.getByText("Historical staffing plans are unavailable.")).toBeVisible();
+  expect(panel.getByText("Certification coverage is unavailable for an empty roster.")).toBeVisible();
+});
+
 const mutations = () => request.mock.calls.filter(([, options]) => (options?.method === "POST" || options?.method === "PUT")
   && !JSON.parse(String(options.body ?? "{}")).automatic);
 async function ask(question = "Who is the closest match?") {

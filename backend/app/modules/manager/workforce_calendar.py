@@ -151,39 +151,48 @@ def calendar_workload(employee, start, end, today, include_details):
     return daily, warnings + flags, owned
 
 
-def workforce_calendar(db: Session, manager_id: int, start: date, end: date, granularity: Granularity,
-                       cursor: int, query: str, role: str, employee_id: int | None):
+def calendar_parameters(manager_id: int, start: date, end: date, today: date, *,
+                        cursor=0, search="%", role="%", employee_id=None, limit=None):
     if not 0 <= (end - start).days < MAX_WINDOW_DAYS:
         raise HTTPException(422, f"Choose an inclusive window of 1 to {MAX_WINDOW_DAYS} days.")
+    return dict(manager=manager_id, start=start, end=end, cursor=cursor, search=search, role=role,
+                employee=employee_id, limit=limit, historical=start < today,
+                history_cutoff=datetime.combine(today, datetime.min.time(), tzinfo=MANILA))
 
+
+def applicable_capacity(employee, start: date, end: date, today: date, include_details=False):
+    daily, warnings, owned = calendar_workload(employee, start, end, today, include_details)
+    daily = [day for day in daily if
+             (not employee.hire_date or employee.hire_date <= day["date"]) and
+             (not employee.separation_date or day["date"] <= employee.separation_date)]
+    for day in daily:
+        current_date = day["date"]
+        if (current_date < today or day["uncertain"]
+                or not has_active_employment(employee, current_date, current_date)
+                or not employee.availability_status
+                or (employee.earliest_available_date and current_date < employee.earliest_available_date)
+                or (employee.availability_status in {"UNKNOWN", "UNAVAILABLE"} and not employee.earliest_available_date)):
+            day["remaining"] = None
+    return daily, warnings, owned
+
+
+def workforce_calendar(db: Session, manager_id: int, start: date, end: date, granularity: Granularity,
+                       cursor: int, query: str, role: str, employee_id: int | None):
     def pattern(value):
         return "%" + value.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
 
     today = today_in_manila()
-    data = rows(db, FACTS,
-                manager=manager_id, start=start, end=end, cursor=0 if employee_id else cursor,
-                search="%" if employee_id else pattern(query), role="%" if employee_id else pattern(role),
-                employee=employee_id, limit=PAGE_SIZE + 1, historical=start < today,
-                history_cutoff=datetime.combine(today, datetime.min.time(), tzinfo=MANILA)).all()
+    data = rows(db, FACTS, **calendar_parameters(
+        manager_id, start, end, today, cursor=0 if employee_id else cursor,
+        search="%" if employee_id else pattern(query), role="%" if employee_id else pattern(role),
+        employee_id=employee_id, limit=PAGE_SIZE + 1)).all()
     if employee_id is not None and not data:
         raise HTTPException(404, "Employee not found in this roster and date window.")
     periods = list(windows(start, end, granularity))
     employees = []
     page_days = [[] for _ in periods]
     for employee in data[:PAGE_SIZE]:
-        daily, warnings, owned = calendar_workload(employee, start, end, today, employee_id is not None)
-        daily = [day for day in daily if
-                 (not employee.hire_date or employee.hire_date <= day["date"]) and
-                 (not employee.separation_date or day["date"] <= employee.separation_date)]
-        for day in daily:
-            current_date = day["date"]
-            day["historical"] = current_date < today
-            if (day["historical"] or day["uncertain"]
-                    or not has_active_employment(employee, current_date, current_date)
-                    or not employee.availability_status
-                    or (employee.earliest_available_date and day["date"] < employee.earliest_available_date)
-                    or (employee.availability_status in {"UNKNOWN", "UNAVAILABLE"} and not employee.earliest_available_date)):
-                day["remaining"] = None
+        daily, warnings, owned = applicable_capacity(employee, start, end, today, employee_id is not None)
         buckets = []
         for index, (left, right) in enumerate(periods):
             days = [day for day in daily if left <= day["date"] <= right]

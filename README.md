@@ -182,6 +182,27 @@ booked allocation. Historical free capacity remains unavailable because current
 employment and availability snapshots cannot verify past staffing eligibility.
 Historical workload does not expand the active owned-project roster scope.
 
+### Workforce analytics
+
+The manager workspace's **Analytics** view uses
+`GET /manager/workforce-analytics?start=YYYY-MM-DD&end=YYYY-MM-DD`. It accepts
+inclusive windows up to 92 days in Asia/Manila and returns aggregate data for
+the full owned-project roster in that window, independent of calendar pages.
+
+| Report | Definition |
+| --- | --- |
+| Skills distribution | Distinct roster employees per recorded skill. Skill records are current snapshots. Missing records are reported separately. |
+| Certification coverage | The share of roster employees with a recorded issue and expiration range covering the snapshot date. A missing expiration leaves validity uncertain. Multiple credentials count once per employee. |
+| Utilization | Mean confirmed allocation per applicable employee-working-day, including commitments on other projects. Historical allocations use the calendar's verified evidence rules. A week with unknown booking evidence has unavailable utilization. |
+| Available capacity | Average and minimum remaining capacity from the same weekday, employment, and leave rules as the calendar. A week with any unverified applicable day has unavailable free capacity. Historical free capacity remains unavailable. |
+| Demand versus supply | For each mandatory skill, sum planned role headcounts on open owned projects overlapping the current or future part of the window. Supply counts roster employees who record the skill and have verified positive free capacity on every weekday in the selected window. Employees with uncertain capacity are counted separately when they could otherwise cover the window. |
+
+Demand uses current project plans, including drafts. Incomplete plans are
+flagged and past plans are unavailable. Positions can appear under multiple
+skills. The report does not match candidates to roles or estimate staffing
+shortfalls from these unlike counts. It emits no employee identities,
+credential details, leave reasons, or foreign project information.
+
 ## Verification and documentation
 
 - Frontend: `npm test`, `npm run lint`, and `npm run build` from `frontend`.

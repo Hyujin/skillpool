@@ -150,7 +150,18 @@ export interface WorkforceCalendar {
   employees: CapacityEmployee[]; next_cursor: number | null; page_buckets: CapacityBucket[];
   start: string; end: string; timezone: string; as_of: string;
 }
+export interface WorkforceAnalytics {
+  start: string; end: string; timezone: string; as_of: string; roster_count: number;
+  without_recorded_skills: number;
+  skills: { skill: string; employees: number }[];
+  certification: { verified: number; uncertain: number; no_records: number };
+  capacity: Omit<CapacityBucket, "average_other_committed">[];
+  demand_available: boolean; supply_available: boolean; incomplete_plans: number;
+  demand: { skill: string; planned_positions: number; available_holders: number | null; unverified_holders: number | null }[];
+}
 export const managerApi = {
+  workforceAnalytics: (start: string, end: string, signal: AbortSignal) =>
+    request<WorkforceAnalytics>(`/manager/workforce-analytics?${new URLSearchParams({ start, end })}`, { signal }),
   workforceCalendar: (params: URLSearchParams, signal: AbortSignal) =>
     request<WorkforceCalendar>(`/manager/workforce-calendar?${params}`, { signal }),
   staffingCalendar: (id: number, start: string, end: string, signal: AbortSignal) =>

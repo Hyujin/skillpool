@@ -7,12 +7,13 @@ import { useProjectEditor } from "./useProjectEditor";
 import ThemeControl from "../../components/ThemeControl";
 import ManagerInvitationInbox from "./ManagerInvitationInbox";
 import WorkforceCapacity from "./WorkforceCapacity";
+import WorkforceAnalytics from "./WorkforceAnalytics";
 import ProjectEditor from "./ProjectEditor";
 import ProjectList from "./ProjectList";
 import ProjectWorkspace from "./ProjectWorkspace";
 
 export default function ManagerWorkspace({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
-  const [view, setView] = useState<"projects" | "inbox" | "capacity">("projects");
+  const [view, setView] = useState<"projects" | "inbox" | "capacity" | "analytics">("projects");
   const [unread, setUnread] = useState<number | null>(null);
   const [projects, setProjects] = useState<ManagerProject[]>([]);
   const [catalog, setCatalog] = useState<Skill[]>([]);
@@ -84,10 +85,13 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
         </button>
         <button type="button" aria-pressed={view === "capacity"} disabled={editor.saving}
           onClick={() => { if (editor.closeEditor()) setView("capacity"); }}>Workforce Capacity</button>
+        <button type="button" aria-pressed={view === "analytics"} disabled={editor.saving}
+          onClick={() => leave(() => setView("analytics"))}>Analytics</button>
         <Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
     <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}
       {view === "capacity" && <WorkforceCapacity />}
+      {view === "analytics" && <WorkforceAnalytics />}
       <div className="manager-project-content" hidden={view !== "projects"}>
       {selectedProjectId !== null ? <div className="manager-context-bar">
         <p><span className="manager-context-label">Projects</span><span aria-hidden="true"> / </span>Project workspace</p>

@@ -18,6 +18,18 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
       if (url.pathname === "/auth/me") return route.fulfill({ json: employee });
       if (url.pathname === "/manager/projects") return route.fulfill({ json: [project] });
       if (url.pathname === "/skills") return route.fulfill({ json: catalog });
+      if (url.pathname === "/manager/workforce-analytics") {
+        const start = url.searchParams.get("start");
+        const end = url.searchParams.get("end");
+        return route.fulfill({ json: {
+          start, end, timezone: "Asia/Manila", roster_count: 2, without_recorded_skills: 0,
+          skills: [{ skill: "Python", employees: 2 }], certification: { verified: 1, uncertain: 0, no_records: 1 },
+          capacity: [{ start, end, working_days: 40, unknown_days: 0, average_committed: 40,
+            average_remaining: 60, minimum_remaining: 60 }],
+          demand_available: true, supply_available: true, incomplete_plans: 0,
+          demand: [{ skill: "Python", planned_positions: 2, available_holders: 1, unverified_holders: 0 }],
+        } });
+      }
       if (url.pathname === "/manager/workforce-calendar") {
         const buckets = Array.from({ length: 5 }, (_, index) => ({
           start: `2026-12-${String(1 + index * 6).padStart(2, "0")}`,
@@ -76,6 +88,17 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
     }) > 0);
     assert.ok(Math.abs(labelPosition - (await employeeLabel.boundingBox()).x) < 2);
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Scrollable workforce capacity grid");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole("button", { name: "Analytics" }).click();
+    const analyticsTable = page.getByRole("table", { name: "Weekly utilization and capacity" });
+    await analyticsTable.getByText("40%", { exact: true }).waitFor();
+    const analyticsScroll = page.getByRole("region", { name: "Weekly utilization and capacity" });
+    await analyticsScroll.focus();
+    assert.equal(await analyticsScroll.evaluate(node => document.activeElement === node), true);
+    assert.ok(await analyticsScroll.evaluate(node => node.scrollWidth > node.clientWidth));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByLabel("Color theme").selectOption("light");
+    assert.equal(await analyticsTable.isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   } finally {
     await browser.close();

@@ -15,6 +15,7 @@ from app.modules.projects.invitation_chat import SentInvitation, list_sent_invit
 from app.modules.manager.invitation_overview import InboxFilter, ReadCursor, manager_inbox, mark_read, staffing_progress
 from app.modules.manager.assignment_lifecycle import Modification, TerminalRequest, finalize, project_assignments, propose_change
 from app.modules.manager.workforce_calendar import Granularity, workforce_calendar
+from app.modules.manager.workforce_analytics import workforce_analytics
 from app.modules.manager.staffing_calendar import StaffingCalendar, staffing_calendar
 from app.modules.manager.assignments import ProposedDates, ProposalReference, candidates, confirm, preview, propose
 from app.modules.manager.invitations import (
@@ -316,3 +317,9 @@ def manager_workforce_calendar(
     db: Session = Depends(get_db), manager: Employee = Depends(require_manager),
 ):
     return workforce_calendar(db, manager.id, start, end, granularity, cursor, q, role, employee_id)
+
+
+@router.get("/workforce-analytics")
+def manager_workforce_analytics(start: date, end: date, db: Session = Depends(get_db),
+                                manager: Employee = Depends(require_manager)):
+    return workforce_analytics(db, manager.id, start, end)

@@ -555,3 +555,68 @@ def test_workforce_calendar_batches_a_large_window_and_roster(workforce_fixture)
     assert len(first["page_buckets"]) == len(second["page_buckets"]) == 92
     print(f"Workforce benchmark: 156 employees, 457 assignments; two 20-row pages, "
           f"SQL {sql_times[0]:.1f}/{sql_times[1]:.1f} ms, {elapsed:.1f} ms total API time")
+
+
+def test_workforce_analytics_aggregates_only_the_authorized_roster_and_owned_demand(workforce_fixture):
+    client, engine, start, end = workforce_fixture
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+          CREATE TABLE skills(id integer PRIMARY KEY, name text);
+          CREATE TABLE employee_skills(employee_id integer, skill_id integer);
+          CREATE TABLE certifications(employee_id integer, issue_date date, expiration_date date, credential_id text);
+          INSERT INTO skills VALUES(1,'Python'),(2,'Private Skill'),(3,'SQL');
+          INSERT INTO employee_skills VALUES(2,1),(2,1),(2,3),(4,2),(6,1);
+          INSERT INTO certifications VALUES
+            (2,current_date-30,current_date+30,'private credential'),
+            (2,current_date-30,current_date+30,'second credential'),
+            (4,current_date-30,current_date+30,'foreign credential'),
+            (6,current_date-30,NULL,'unknown credential');
+          UPDATE manager_project_briefs SET details='{"status":"Active","staffing":[
+            {"headcount":2,"skills":[{"skill_id":1,"priority":"mandatory"},{"skill_id":3,"priority":"secondary"}]},
+            {"headcount":1,"skills":[{"skill_id":1,"priority":"mandatory"}]}
+          ]}' WHERE project_id=1;
+          UPDATE manager_project_briefs SET details='{"status":"Active","staffing":[
+            {"headcount":10,"skills":[{"skill_id":2,"priority":"mandatory"}]}
+          ]}' WHERE project_id=2;
+        """)
+    base = "/manager/workforce-analytics"
+    url = f"{base}?start={start}&end={end}"
+    assert client.get(url).status_code == 401
+    request(client, "GET", url, employee=True, expected=403)
+    data = request(client, "GET", url).json()
+    assert data["roster_count"] == 2 and data["timezone"] == "Asia/Manila"
+    assert data["skills"] == [{"skill": "Python", "employees": 2}, {"skill": "SQL", "employees": 1}]
+    assert data["certification"] == {"verified": 1, "uncertain": 1, "no_records": 0}
+    assert data["incomplete_plans"] == 1
+    assert data["demand"] == [{"skill": "Python", "planned_positions": 3, "available_holders": 0, "unverified_holders": 1}]
+    assert all(value not in dumps(data) for value in ("Fixture Employee", "Private Skill", "credential", "Confidential", "employee_id"))
+    calendar = request(client, "GET", f"/manager/workforce-calendar?start={start}&end={end}").json()
+    assert data["capacity"] == [
+        {key: value for key, value in bucket.items() if key != "average_other_committed"}
+        for bucket in calendar["page_buckets"]]
+    narrower = request(client, "GET", f"{base}?start={start + timedelta(days=2)}&end={end}").json()
+    assert narrower["demand"][0]["available_holders"] == 1
+    weekend = request(client, "GET", f"{base}?start={end}&end={end}").json()
+    assert weekend["capacity"][0]["working_days"] == 0
+    assert weekend["capacity"][0]["average_remaining"] is None
+    assert weekend["demand"][0]["available_holders"] is None
+    past = start - timedelta(days=20)
+    historical = request(client, "GET", f"{base}?start={past}&end={past}").json()
+    assert historical["roster_count"] == 0 and not historical["demand_available"]
+    assert historical["certification"]["verified"] == 0 and historical["demand"] == []
+    request(client, "GET", f"{base}?start={start}&end={start + timedelta(days=92)}", expected=422)
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+          INSERT INTO employees(id,email,full_name,hashed_password,role,is_active,created_at)
+          SELECT i,'analytics'||i||'@example.com','Analytics fixture '||i,'unused','employee',true,now()
+          FROM generate_series(10,33) AS i;
+          INSERT INTO employee_skills SELECT i,1 FROM generate_series(10,33) AS i;
+        """)
+        db.execute(text("""
+          INSERT INTO employee_projects(employee_id,project_id,role,start_date,end_date,allocation_percent,assignment_status)
+          SELECT i,1,'Engineer',:start,:end,25,'ACTIVE' FROM generate_series(10,33) AS i
+        """), {"start": start, "end": end})
+    full_roster = request(client, "GET", url).json()
+    assert full_roster["roster_count"] == 26
+    assert full_roster["skills"][0] == {"skill": "Python", "employees": 26}
+    assert full_roster["certification"] == {"verified": 1, "uncertain": 1, "no_records": 24}
