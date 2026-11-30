@@ -10,7 +10,7 @@ Revision History:
 # [START] AUTH-IMPORTS-002: HTTP bearer authentication
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 # [END] AUTH-IMPORTS-002
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,7 +22,8 @@ from app.core.security import create_access_token, decode_access_token
 
 # Existing models and schemas remain in backend/ for now.
 from app.shared.models import Employee
-from app.shared.schemas import EmployeeCreate, EmployeeResponse, EmployeeLogin, LoginResponse
+from app.shared.schemas import EmployeeResponse, EmployeeLogin, LoginResponse
+from app.modules.auth.accounts import ActivateAccount, PENDING_PASSWORD, activate, email_key
 
 # [END] AUTH-IMPORTS-001
 
@@ -39,55 +40,19 @@ def get_db():
 # [END] AUTH-001
 
 
-# [START] AUTH-002: Register employee (development only)
-@router.post(
-    "/register",
-    response_model=EmployeeResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def register_employee(
-    data: EmployeeCreate,
-    db: Session = Depends(get_db),
-):
-    """Create a development employee account."""
-
-    email = str(data.email).lower()
-
-    existing = db.scalar(
-        select(Employee).where(Employee.email == email)
-    )
-
-    if existing:
-        raise HTTPException(
-            status_code=409,
-            detail="Employee email already exists",
-        )
-
-    employee = Employee(
-        email=email,
-        full_name=data.full_name.strip(),
-        hashed_password=password_hash.hash(data.password),
-        role="employee",
-        is_active=True,
-    )
-
-    db.add(employee)
-    db.commit()
-    db.refresh(employee)
-
-    return employee
-# [END] AUTH-002
+INACTIVE_ACCOUNT = {"code": "ACCOUNT_INACTIVE", "message": "Employee account is inactive"}
 
 
 # [START] AUTH-003: Authenticate employee credentials
 @router.post("/login", response_model=LoginResponse)
 def login_employee(
     data: EmployeeLogin,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     """Verify employee credentials against PostgreSQL."""
 
-    email = str(data.email).lower()
+    email = email_key(data.email)
 
     employee = db.scalar(
         select(Employee).where(Employee.email == email)
@@ -99,7 +64,7 @@ def login_employee(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    if employee is None:
+    if employee is None or employee.hashed_password == PENDING_PASSWORD:
         raise invalid_credentials
 
     if not password_hash.verify(
@@ -111,10 +76,11 @@ def login_employee(
     if not employee.is_active:
         raise HTTPException(
             status_code=403,
-            detail="Employee account is inactive",
+            detail=INACTIVE_ACCOUNT,
         )
 
     access_token = create_access_token(employee.id)
+    response.headers["Cache-Control"] = "no-store"
 
     return {
         "message": "Login successful",
@@ -156,7 +122,7 @@ def get_current_employee(
     if not employee.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Employee account is inactive",
+            detail=INACTIVE_ACCOUNT,
         )
 
     return employee
@@ -170,5 +136,16 @@ def get_my_profile(
 ):
     """Return the currently authenticated employee's profile."""
     return current_employee
+
+
+def require_administrator(employee: Employee = Depends(get_current_employee)) -> Employee:
+    if employee.role.lower() != "admin":
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    return employee
+
+
+@router.post("/activate", status_code=204)
+def activate_account(payload: ActivateAccount, db: Session = Depends(get_db)):
+    activate(db, payload, password_hash.hash)
 # [END] AUTH-006
 

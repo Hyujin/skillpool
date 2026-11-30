@@ -6,9 +6,20 @@
  *   2026-11-10 | Initial creation | Add authenticated fetch helper | Eugene Cortes
  */
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+export const API_BASE_URL = "http://127.0.0.1:8000";
 import { getAccessToken, clearAccessToken } from "../appIdentity";
-const LOGIN_PATH = "/login"; // change to your real login route
+export const SESSION_ENDED = "skillpool-session-ended";
+
+export async function accountInactive(response: Response) {
+  return response.status === 403 &&
+    (await response.clone().json().catch(() => null))?.detail?.code === "ACCOUNT_INACTIVE";
+}
+
+function endSession(token: string | null) {
+  if (getAccessToken() !== token) return;
+  clearAccessToken();
+  window.dispatchEvent(new Event(SESSION_ENDED));
+}
 
 // [START] API-001: Define session expiry error
 export class SessionExpiredError extends Error {
@@ -26,7 +37,7 @@ export async function authFetch(
   const token = getAccessToken();
 
   if (!token) {
-    window.location.assign(LOGIN_PATH);
+    endSession(null);
     throw new SessionExpiredError();
   }
 
@@ -38,9 +49,8 @@ export async function authFetch(
     headers,
   });
 
-  if (response.status === 401) {
-    clearAccessToken();
-    window.location.assign(LOGIN_PATH);
+  if (response.status === 401 || await accountInactive(response)) {
+    endSession(token);
     throw new SessionExpiredError();
   }
 

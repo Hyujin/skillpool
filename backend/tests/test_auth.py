@@ -11,34 +11,13 @@ TEST_EMPLOYEE = {
 
 
 @pytest.fixture
-def registered_employee(client):
-    """Register a temporary employee in the isolated test database."""
-
-    response = client.post(
-        "/auth/register",
-        json=TEST_EMPLOYEE,
-    )
-
-    assert response.status_code in (200, 201), response.text
-
-    return response.json()
+def registered_employee(provision_employee):
+    return provision_employee(**TEST_EMPLOYEE)
 
 
 # [START] AUTH-TEST-001: Employee registration
-def test_register_employee(client):
-    response = client.post(
-        "/auth/register",
-        json=TEST_EMPLOYEE,
-    )
-
-    assert response.status_code in (200, 201), response.text
-
-    data = response.json()
-
-    assert data["email"] == TEST_EMPLOYEE["email"]
-    assert data["full_name"] == TEST_EMPLOYEE["full_name"]
-    assert "hashed_password" not in data
-    assert "password" not in data
+def test_public_registration_is_absent(client):
+    assert client.post("/auth/register", json=TEST_EMPLOYEE).status_code == 404
 # [END] AUTH-TEST-001
 
 

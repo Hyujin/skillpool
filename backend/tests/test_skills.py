@@ -5,21 +5,13 @@ from app.shared.models import Skill
 
 
 @pytest.fixture
-def authenticated_client(client):
+def authenticated_client(client, provision_employee):
     """Register and authenticate an isolated test employee."""
 
     email = "pytest.skills@example.com"
     password = "TestPassword123!"
 
-    register_response = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "full_name": "Skills Test Employee",
-            "password": password,
-        },
-    )
-    assert register_response.status_code == 201, register_response.text
+    provision_employee(email=email, full_name='Skills Test Employee', password=password)
 
     login_response = client.post(
         "/auth/login",
@@ -184,21 +176,13 @@ def test_delete_employee_skill(authenticated_client, catalog_skill):
 
 # [START] DAY6: Cross-employee authorization
 
-def test_prevent_cross_employee_skill_access(client, catalog_skill):
+def test_prevent_cross_employee_skill_access(client, catalog_skill, provision_employee):
     """Employee B must not modify Employee A's skills."""
 
     def register_and_login(email):
         password = "TestPassword123!"
 
-        registered = client.post(
-            "/auth/register",
-            json={
-                "email": email,
-                "full_name": "Authorization Test Employee",
-                "password": password,
-            },
-        )
-        assert registered.status_code == 201, registered.text
+        provision_employee(email=email, full_name='Authorization Test Employee', password=password)
 
         logged_in = client.post(
             "/auth/login",

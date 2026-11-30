@@ -50,6 +50,10 @@ and the intended database connection:
 | 010 | `backend/migrations/010_performance_evaluations.sql` | Adds Stage 10 evaluations, templates, reviewer designations, and audit history |
 | 011 | `backend/migrations/011_ppr_review_cycles.sql` | Adds explicit review-cycle controls and immutable cycle history after 010 |
 | 012 | `backend/migrations/012_ppr_reviewer_authority.sql` | Expands reviewer authority values after 010 and 011, without rewriting reviews |
+| 013 | `backend/migrations/013_account_activation.sql` | Adds single-use activation metadata for administrator-provisioned accounts |
+
+See [Account administration](docs/ACCOUNT_ADMINISTRATION.md) for local
+administrator initialization, provisioning, activation, and file imports.
 
 004 requires the projection schema supplied by 002 and works with either
 conversation store. It creates only

@@ -6,12 +6,16 @@ Description: FastAPI application entry point and router registration.
 
 # [START] APP-001: Initialize FastAPI application
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 
 # [START] APP-004: Modular authentication router
 from app.modules.auth.router import router as auth_router
+from app.modules.auth.administration import router as account_administration_router
 # [END] APP-004
 
 # [START] APP-005: Modular skills router
@@ -45,6 +49,7 @@ app = FastAPI(
 # [START] APP-002: Register existing API routes
 
 app.include_router(auth_router)
+app.include_router(account_administration_router)
 app.include_router(skills_router)
 app.include_router(files_router)
 app.include_router(certifications_router)
@@ -67,6 +72,16 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if (request.url.path.rstrip("/") in {"/auth/login", "/auth/activate"}
+            or request.url.path.startswith("/administration/accounts")):
+        return JSONResponse(status_code=422, content={"detail": [
+            {key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()
+        ]}, headers={"Cache-Control": "no-store"})
+    return await request_validation_exception_handler(request, error)
 
 # [END] APP-003
 

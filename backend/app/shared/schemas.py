@@ -10,8 +10,8 @@ Revision History:
 
 
 from datetime import date, datetime
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, model_validator
-from typing import Self
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints, model_validator
+from typing import Annotated, Self
 
 
 # [START] SCHEMA-001: Employee registration request
@@ -19,7 +19,7 @@ class EmployeeCreate(BaseModel):
     """Validate incoming employee registration data."""
 
     email: EmailStr
-    full_name: str = Field(min_length=1, max_length=150)
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
     password: str = Field(min_length=12, max_length=128)
 # [END] SCHEMA-001
 

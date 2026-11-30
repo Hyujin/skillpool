@@ -126,6 +126,19 @@ Run `python -m pytest tests/test_performance.py -q` for authorization, scoring,
 and transitions. Enable the disposable PostgreSQL opt-in for the migration and
 two-connection concurrency tests.
 
+### Live Batch 1 account administration acceptance
+
+Use a fresh disposable PostgreSQL instance and apply the CI bootstrap through
+013. Configure the local development bootstrap as described in
+[Account administration](docs/ACCOUNT_ADMINISTRATION.md). Set its email to
+`batch1-admin@example.com` and use the generated
+`SKILLPOOL_ACCEPTANCE_PASSWORD` for bootstrap. Run the bootstrap command against
+`teyvatcore_test`. Start FastAPI and the Vite preview on separate loopback ports,
+export `SKILLPOOL_ACCEPTANCE_API` and `SKILLPOOL_ACCEPTANCE_UI`, and run
+`node --test scripts/batch1-live.test.mjs` from `frontend`.
+Use `TEST_DISPOSABLE_POSTGRES=1` on the isolated port for bootstrap, import,
+activation concurrency and migration tests.
+
 ## GitHub Actions
 
 Both workflows run on pushes and pull requests targeting `main`:

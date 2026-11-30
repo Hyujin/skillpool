@@ -1,8 +1,9 @@
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { APP_NAME, TOKEN_KEY, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
 
 const legacyKey = "teyvatcore_access_token";
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => clearAccessToken());
+afterEach(() => { vi.restoreAllMocks(); clearAccessToken(); });
 
 it("uses SkillPool branding and the new session identifier", () => {
   expect(APP_NAME).toBe("SkillPool");
@@ -35,4 +36,23 @@ it("stores new logins only under the SkillPool identifier", () => {
   storeAccessToken("new-session");
   expect(sessionStorage.getItem(TOKEN_KEY)).toBe("new-session");
   expect(sessionStorage.getItem(legacyKey)).toBeNull();
+});
+
+it("keeps a verified login usable without browser storage and clears it on logout", () => {
+  const blocked = () => { throw new DOMException("Storage denied", "SecurityError"); };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked);
+  expect(getAccessToken()).toBeNull();
+  storeAccessToken("verified-token");
+  expect(getAccessToken()).toBe("verified-token");
+  clearAccessToken();
+  expect(getAccessToken()).toBeNull();
+});
+
+it("does not resurrect a stale stored token when removal fails", () => {
+  sessionStorage.setItem(TOKEN_KEY, "stale-token");
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new DOMException("Blocked"); });
+  clearAccessToken();
+  expect(getAccessToken()).toBeNull();
 });

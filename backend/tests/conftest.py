@@ -11,7 +11,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.modules.auth.router import get_db
-from app.shared.models import Base
+from app.core.security import create_access_token
+from app.shared.models import Base, Employee
 
 
 load_dotenv()
@@ -102,6 +103,29 @@ def client(db_session):
             yield test_client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def administrator_headers(db_session):
+    admin = Employee(full_name="Test Administrator", email="account-admin@example.com",
+                     role="admin", hashed_password="unused", is_active=True)
+    db_session.add(admin)
+    db_session.flush()
+    return {"Authorization": f"Bearer {create_access_token(admin.id)}"}
+
+
+@pytest.fixture
+def provision_employee(client, administrator_headers):
+    def provision(*, email, full_name, password):
+        created = client.post("/administration/accounts", headers=administrator_headers,
+                              json={"email": email, "full_name": full_name})
+        assert created.status_code == 201, created.text
+        activation = client.post("/auth/activate",
+                                 json={"token": created.json()["activation_token"], "password": password})
+        assert activation.status_code == 204, activation.text
+        return created.json()
+
+    return provision
 
 # [END] DAY6-STEP48B-003
 

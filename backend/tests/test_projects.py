@@ -16,21 +16,13 @@ def assignment_schema(db_session):
 
 
 @pytest.fixture
-def authenticated_client(client):
+def authenticated_client(client, provision_employee):
     """Register and authenticate an isolated test employee."""
 
     email = "pytest.projects@example.com"
     password = "TestPassword123!"
 
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "full_name": "Projects Test Employee",
-            "password": password,
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email=email, full_name='Projects Test Employee', password=password)
 
     logged_in = client.post(
         "/auth/login",
@@ -211,6 +203,7 @@ def test_reject_repeated_project_deletion(
 def test_prevent_cross_employee_project_access(
     authenticated_client,
     project_payload,
+    provision_employee,
 ):
     client, headers_a = authenticated_client
 
@@ -224,15 +217,7 @@ def test_prevent_cross_employee_project_access(
     project_id = created.json()["project_id"]
 
     # Register a second employee.
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": "pytest.projects.attacker@example.com",
-            "full_name": "Second Test Employee",
-            "password": "TestPassword123!",
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email='pytest.projects.attacker@example.com', full_name='Second Test Employee', password='TestPassword123!')
 
     logged_in = client.post(
         "/auth/login",

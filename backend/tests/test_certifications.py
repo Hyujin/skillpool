@@ -4,21 +4,13 @@ import pytest
 
 
 @pytest.fixture
-def authenticated_client(client):
+def authenticated_client(client, provision_employee):
     """Register and authenticate a test employee."""
 
     email = "pytest.certifications@example.com"
     password = "TestPassword123!"
 
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "full_name": "Certifications Test Employee",
-            "password": password,
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email=email, full_name='Certifications Test Employee', password=password)
 
     logged_in = client.post(
         "/auth/login",
@@ -224,6 +216,7 @@ def test_reject_repeated_certification_deletion(
 def test_prevent_cross_employee_certification_access(
     authenticated_client,
     certification_payload,
+    provision_employee,
 ):
     client, headers_a = authenticated_client
 
@@ -238,15 +231,7 @@ def test_prevent_cross_employee_certification_access(
     owner_id = created.json()["employee_id"]
 
     # Authenticate a different employee.
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": "pytest.certifications.attacker@example.com",
-            "full_name": "Second Certifications Employee",
-            "password": "TestPassword123!",
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email='pytest.certifications.attacker@example.com', full_name='Second Certifications Employee', password='TestPassword123!')
 
     logged_in = client.post(
         "/auth/login",

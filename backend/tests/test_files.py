@@ -28,19 +28,11 @@ def test_upload_storage_is_isolated(isolated_upload_dir):
 # [START] FILES-FUNCTIONAL-TESTS
 
 @pytest.fixture
-def authenticated_client(client):
+def authenticated_client(client, provision_employee):
     email = "pytest.files@example.com"
     password = "TestPassword123!"
 
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "full_name": "Files Test Employee",
-            "password": password,
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email=email, full_name='Files Test Employee', password=password)
 
     logged_in = client.post(
         "/auth/login",
@@ -167,6 +159,7 @@ def test_delete_file(authenticated_client, png_content):
 def test_prevent_cross_employee_file_access(
     authenticated_client,
     png_content,
+    provision_employee,
 ):
     client, headers_a = authenticated_client
 
@@ -184,15 +177,7 @@ def test_prevent_cross_employee_file_access(
     email_b = "pytest.files.attacker@example.com"
     password = "TestPassword123!"
 
-    registered = client.post(
-        "/auth/register",
-        json={
-            "email": email_b,
-            "full_name": "Second Files Employee",
-            "password": password,
-        },
-    )
-    assert registered.status_code == 201, registered.text
+    provision_employee(email=email_b, full_name='Second Files Employee', password=password)
 
     logged_in = client.post(
         "/auth/login",

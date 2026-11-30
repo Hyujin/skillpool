@@ -90,6 +90,8 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
           onClick={() => leave(() => setView("analytics"))}>Analytics</button>
         <button type="button" aria-pressed={view === "performance"} disabled={editor.saving}
           onClick={() => leave(() => setView("performance"))}>Performance</button>
+        {employee.role.toLowerCase() === "admin" && <Link to="/administration"
+          onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>Administration</Link>}
         <Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
     <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}

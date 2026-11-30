@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { authFetch } from "./api/authFetch";
+import { act } from "@testing-library/react";
 
 // Keep these tests focused on real authentication and route selection.
 // The Manager dashboard's interactions are tested separately against its API boundary.
@@ -68,6 +70,48 @@ describe("Manager authentication and routing", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ detail: "Expired token" }, 401)));
     render(<App />);
     expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
+  });
+
+  it.each(["503", "network"])("keeps a session through a %s restore failure and retries", async failure => {
+    sessionStorage.setItem("skillpool_access_token", "recoverable");
+    const fetch = vi.fn();
+    if (failure === "503") fetch.mockResolvedValueOnce(json({}, 503));
+    else fetch.mockRejectedValueOnce(new TypeError("Connection unavailable"));
+    fetch.mockResolvedValueOnce(json(employee));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
+    expect(screen.queryByRole("heading", { name: "Manager dashboard" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBe("recoverable");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: "Manager dashboard" })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears an inactive identity during initial session verification", async () => {
+    sessionStorage.setItem("skillpool_access_token", "inactive-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ detail: { code: "ACCOUNT_INACTIVE" } }, 403)));
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
+  });
+
+  it("keeps ordinary 403 responses in session and removes the shell on account inactivity", async () => {
+    sessionStorage.setItem("skillpool_access_token", "valid-before-deactivation");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(employee))
+      .mockResolvedValueOnce(json({ detail: "Permission denied" }, 403))
+      .mockResolvedValueOnce(json({ detail: { code: "ACCOUNT_INACTIVE" } }, 403)));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Manager dashboard" })).toBeInTheDocument();
+    expect((await authFetch("/manager/projects")).status).toBe(403);
+    expect(sessionStorage.getItem("skillpool_access_token")).toBe("valid-before-deactivation");
+    await act(async () => {
+      await expect(authFetch("/manager/projects")).rejects.toThrow("expired");
+    });
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Manager dashboard" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 

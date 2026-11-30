@@ -12,6 +12,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   BrowserRouter,
+  Link,
   Navigate,
   Route,
   Routes,
@@ -23,10 +24,11 @@ import CopyrightFooter from "./components/CopyrightFooter";
 import skillPoolIcon from "./assets/skillpool-icon.svg?no-inline";
 import skillPoolWordmark from "./assets/SkillPool_ Where Talent Meets Opportunity.png";
 import ManagerDashboard from "./pages/ManagerDashboard";
+import AccountAdministration, { AccountActivation } from "./features/administration/AccountAdministration";
 import "./App.css";
 import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+import { accountInactive, API_BASE_URL, SESSION_ENDED } from "./api/authFetch";
 
 const canManage = (employee: Employee) => ["manager", "admin"].includes(employee.role.toLowerCase());
 const homePath = (employee: Employee) => canManage(employee) ? "/manager" : "/dashboard";
@@ -52,6 +54,8 @@ function Portal() {
   // [START] AUTH-002: Authentication state
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   // [START] AUTH-006: Password visibility state
@@ -61,6 +65,14 @@ function Portal() {
   const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
+  useEffect(() => {
+    const invalidate = () => {
+      setEmployee(null);
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener(SESSION_ENDED, invalidate);
+    return () => window.removeEventListener(SESSION_ENDED, invalidate);
+  }, [navigate]);
   // [END] AUTH-002
 
   // [START] AUTH-003: Restore authenticated session
@@ -83,9 +95,14 @@ function Portal() {
           signal: controller.signal,
         });
 
-        if (!response.ok) {
-          throw new Error("Session verification failed");
+        if (response.status === 401 || await accountInactive(response)) {
+          if (!controller.signal.aborted && getAccessToken() === token) {
+            clearAccessToken();
+            setEmployee(null);
+          }
+          return;
         }
+        if (!response.ok) throw new Error("Session verification failed");
 
         const data: Employee = await response.json();
 
@@ -94,8 +111,8 @@ function Portal() {
         }
       } catch {
         if (!controller.signal.aborted) {
-          clearAccessToken();
           setEmployee(null);
+          setSessionError(true);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -107,7 +124,7 @@ function Portal() {
     void verifySession();
 
     return () => controller.abort();
-  }, []);
+  }, [sessionAttempt]);
   // [END] AUTH-003
 
   // [START] AUTH-004: Employee login
@@ -129,8 +146,11 @@ function Portal() {
         if (response.status === 401) {
           throw new Error("Invalid email or password.");
         }
-        if (response.status === 403) {
+        if (await accountInactive(response)) {
           throw new Error("Your employee account is inactive.");
+        }
+        if (response.status === 422) {
+          throw new Error("Enter a valid work email and password.");
         }
         throw new Error("Login failed. Please try again.");
       }
@@ -184,7 +204,9 @@ function Portal() {
             <label htmlFor="email">Work Email</label>
             <input
               id="email"
-              type="email"
+              type="text"
+              inputMode="email"
+              autoComplete="username"
               placeholder="employee@company.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -256,6 +278,7 @@ function Portal() {
             </button>
           </form>
 
+          <Link to="/activate">Activate an account</Link>
           <small>Authorized employees only</small>
         </section>
       </main>
@@ -264,11 +287,18 @@ function Portal() {
   // [END] APP-001
 
   // [START] ROUTE-001: Configure protected routes
-  if (checkingSession) {
+  if (checkingSession || sessionError) {
     return (
       <main className="login-page">
         <section className="login-card">
-          <p>Verifying your session...</p>
+          {sessionError ? <>
+            <p role="alert">Your session could not be verified. Try again when the service is available.</p>
+            <button type="button" onClick={() => {
+              setSessionError(false);
+              setCheckingSession(true);
+              setSessionAttempt(value => value + 1);
+            }}>Retry</button>
+          </> : <p>Verifying your session...</p>}
         </section>
       </main>
     );
@@ -276,6 +306,11 @@ function Portal() {
 
   return (
     <Routes>
+      <Route path="/activate" element={<AccountActivation><ThemeControl /></AccountActivation>} />
+      <Route path="/administration" element={employee ? (
+        employee.role.toLowerCase() === "admin" ? <AccountAdministration onLogout={handleLogout} />
+          : <Navigate to={homePath(employee)} replace />
+      ) : <Navigate to="/login" replace />} />
       <Route path="/manager" element={employee ? (
         canManage(employee) ? <ManagerDashboard employee={employee} onLogout={handleLogout} /> : <Navigate to="/dashboard" replace />
       ) : <Navigate to="/login" replace />} />
