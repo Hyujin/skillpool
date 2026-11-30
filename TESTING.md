@@ -115,6 +115,17 @@ From `frontend`, run `node --test scripts/stage7-live.test.mjs`. Set
 frontend's fixed API origin to the isolated live server. Login, data, and
 authorization responses all come from FastAPI and PostgreSQL.
 
+### Live Stage 10 performance acceptance
+
+Use the same isolated browser setup with migrations 010 through 012 applied before
+seeding. On an empty disposable test database run
+`python -m tests.stage10_browser_seed` instead of the Stage 7 seed, then run
+`node --test scripts/stage10-live.test.mjs` from `frontend`. This exercises
+employee, manager, and project evaluations with separate accounts and a live API.
+Run `python -m pytest tests/test_performance.py -q` for authorization, scoring,
+and transitions. Enable the disposable PostgreSQL opt-in for the migration and
+two-connection concurrency tests.
+
 ## GitHub Actions
 
 Both workflows run on pushes and pull requests targeting `main`:

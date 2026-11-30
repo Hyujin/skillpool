@@ -8,6 +8,7 @@ import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
 import CertificationsOverview from "../components/CertificationsOverview";
 import ProjectExperienceOverview from "../components/ProjectExperienceOverview";
+import PerformanceWorkspace from "../features/performance/PerformanceWorkspace";
 import "./Dashboard.css";
 
 const sections = [
@@ -16,6 +17,7 @@ const sections = [
   { id: "qualifications", label: "Skills & Certifications" },
   { id: "experience", label: "Project Experience" },
   { id: "inbox", label: "Project Invitations / Inbox" },
+  { id: "performance", label: "Performance" },
   { id: "leave", label: "Leave Management", planned: true },
 ] as const;
 
@@ -61,7 +63,8 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
 
         <div className={`employee-workspace employee-workspace--${section}`}>
           {/* Keep the existing controllers mounted so section changes preserve loaded data and drafts. */}
-          <div className="employee-sidebar" hidden={section === "qualifications" || section === "experience"}>
+          {section === "performance" && <PerformanceWorkspace />}
+          <div className="employee-sidebar" hidden={section === "qualifications" || section === "experience" || section === "performance"}>
             <div hidden={!overview && section !== "profile"}>
               <EmployeeProfile employee={employee} managementPath={overview ? sectionPath("profile") : undefined} />
             </div>

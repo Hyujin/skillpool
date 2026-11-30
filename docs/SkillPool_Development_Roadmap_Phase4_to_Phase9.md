@@ -43,6 +43,10 @@ Polish the README, architecture diagrams, screenshots, demo instructions, API do
 
 Individual reviews and project evaluations have separate scores and historical records. Neither score automatically determines or substitutes for the other.
 
+See [Stage 10 performance evaluations](PERFORMANCE_EVALUATIONS.md) for the
+workflow, reviewer authorities, manager reviews, annual Q4 periods, and
+scoring rules.
+
 ## Future Roadmap Items
 
 - **SkillPool HR interface.** A dedicated interface for authorized HR staff to manage employee records and HR workflows within SkillPool.

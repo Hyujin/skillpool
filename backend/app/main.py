@@ -29,6 +29,7 @@ from app.modules.certifications.router import router as certifications_router
 # [START] APP-008: Modular files router
 from app.modules.files.router import router as files_router
 from app.modules.manager.router import router as manager_router
+from app.modules.performance import router as performance_router
 # [END] APP-008
 
 
@@ -49,6 +50,7 @@ app.include_router(files_router)
 app.include_router(certifications_router)
 app.include_router(projects_router)
 app.include_router(manager_router)
+app.include_router(performance_router)
 
 # [END] APP-002
 

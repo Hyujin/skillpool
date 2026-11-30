@@ -47,6 +47,9 @@ and the intended database connection:
 | 007 | `backend/migrations/007_invitation_read_cursors.sql` | Adds manager inbox read cursors after migration 006 |
 | 008 | `backend/migrations/008_assignment_confirmation.sql` | Adds assignment provenance and explicit employee date consent |
 | 009 | `backend/migrations/009_assignment_lifecycle.sql` | Adds terminal assignment metadata and employee-approved change history |
+| 010 | `backend/migrations/010_performance_evaluations.sql` | Adds Stage 10 evaluations, templates, reviewer designations, and audit history |
+| 011 | `backend/migrations/011_ppr_review_cycles.sql` | Adds explicit review-cycle controls and immutable cycle history after 010 |
+| 012 | `backend/migrations/012_ppr_reviewer_authority.sql` | Expands reviewer authority values after 010 and 011, without rewriting reviews |
 
 004 requires the projection schema supplied by 002 and works with either
 conversation store. It creates only

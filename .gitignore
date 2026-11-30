@@ -250,6 +250,9 @@ frontend/dist/
 !/backend/migrations/007_invitation_read_cursors.sql
 !/backend/migrations/008_assignment_confirmation.sql
 !/backend/migrations/009_assignment_lifecycle.sql
+!/backend/migrations/010_performance_evaluations.sql
+!/backend/migrations/011_ppr_review_cycles.sql
+!/backend/migrations/012_ppr_reviewer_authority.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md

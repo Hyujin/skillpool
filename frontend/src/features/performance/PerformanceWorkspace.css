@@ -1,0 +1,65 @@
+.performance-workspace {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.performance-workspace :is(h2, h3, p, ul, ol) { margin-block: 0; }
+.performance-workspace p, .performance-workspace li { overflow-wrap: anywhere; }
+.performance-workspace [role="alert"] { color: var(--danger-text); }
+.performance-workspace [role="status"] { color: var(--blue-text); }
+.performance-form, .performance-detail, .performance-form fieldset {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.performance-form fieldset, .performance-detail {
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.performance-form legend { color: var(--blue-text); font-weight: 700; }
+.performance-fields, .performance-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
+}
+.performance-lists > section { min-width: 0; padding: .8rem; background: var(--surface-subtle); border-radius: 8px; }
+.performance-lists ul { padding: 0; list-style: none; }
+.performance-lists li { margin-top: .5rem; }
+.performance-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.performance-workspace label { display: grid; gap: .25rem; }
+.performance-workspace .performance-checkbox { display: flex; flex-direction: row; align-items: center; }
+.performance-workspace input[type="checkbox"] { width: auto; height: auto; }
+.performance-workspace :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: .55rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  font: inherit;
+}
+.performance-workspace textarea { min-height: 4rem; resize: vertical; }
+.performance-workspace button {
+  justify-self: start;
+  max-width: 100%;
+  padding: .5rem .75rem;
+  background: var(--surface);
+  color: var(--blue-text);
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+}
+.performance-workspace button[type="submit"] { background: var(--blue-solid); color: var(--on-solid); }
+.performance-workspace button[type="submit"]:hover:not(:disabled) { background: var(--blue-hover); }
+.performance-workspace button:disabled { opacity: .6; cursor: not-allowed; }
+.performance-workspace summary { cursor: pointer; }

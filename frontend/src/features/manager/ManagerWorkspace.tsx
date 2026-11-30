@@ -7,13 +7,14 @@ import { useProjectEditor } from "./useProjectEditor";
 import ThemeControl from "../../components/ThemeControl";
 import ManagerInvitationInbox from "./ManagerInvitationInbox";
 import WorkforceCapacity from "./WorkforceCapacity";
+import PerformanceWorkspace from "../performance/PerformanceWorkspace";
 import WorkforceAnalytics from "./WorkforceAnalytics";
 import ProjectEditor from "./ProjectEditor";
 import ProjectList from "./ProjectList";
 import ProjectWorkspace from "./ProjectWorkspace";
 
 export default function ManagerWorkspace({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
-  const [view, setView] = useState<"projects" | "inbox" | "capacity" | "analytics">("projects");
+  const [view, setView] = useState<"projects" | "inbox" | "capacity" | "analytics" | "performance">("projects");
   const [unread, setUnread] = useState<number | null>(null);
   const [projects, setProjects] = useState<ManagerProject[]>([]);
   const [catalog, setCatalog] = useState<Skill[]>([]);
@@ -87,10 +88,13 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
           onClick={() => { if (editor.closeEditor()) setView("capacity"); }}>Workforce Capacity</button>
         <button type="button" aria-pressed={view === "analytics"} disabled={editor.saving}
           onClick={() => leave(() => setView("analytics"))}>Analytics</button>
+        <button type="button" aria-pressed={view === "performance"} disabled={editor.saving}
+          onClick={() => leave(() => setView("performance"))}>Performance</button>
         <Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
         <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
     <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}
       {view === "capacity" && <WorkforceCapacity />}
+      {view === "performance" && <PerformanceWorkspace />}
       {view === "analytics" && <WorkforceAnalytics projects={projects} projectsLoading={loading}
         projectsError={loadError} onReloadProjects={reloadProjects} />}
       <div className="manager-project-content" hidden={view !== "projects"}>
