@@ -1,12 +1,10 @@
-.manager-page{min-height:100vh;background:var(--surface-raised);color:var(--text)}
+.manager-page{min-height:0;background:var(--canvas);color:var(--text)}
 .manager-page button,.manager-page input,.manager-page select,.manager-page textarea{font:inherit}
 .manager-page button{cursor:pointer;border:1px solid var(--border-control);border-radius:7px;background:var(--surface);color:var(--text-secondary);padding:10px 15px;font-weight:600}
 .manager-page button:disabled{opacity:.55;cursor:not-allowed}
 .manager-page .manager-primary{background:var(--accent-solid);color:var(--on-solid);border-color:var(--accent-text)}
 .manager-page button:focus-visible,.manager-page a:focus-visible,.manager-page input:focus-visible,.manager-page select:focus-visible,.manager-page textarea:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.manager-header{display:flex;align-items:center;justify-content:space-between;padding:22px 5%;background:var(--navigation);border-bottom:1px solid var(--navigation-border);gap:20px;color:var(--navigation-text)}
-.manager-brand{font-size:23px;font-weight:750;text-decoration:none;color:var(--navigation-text)}.manager-brand .workspace-brand-context{display:block;font-size:11px;font-weight:500;color:var(--navigation-muted);margin-top:5px;letter-spacing:1px;text-transform:uppercase}
-.manager-header nav{display:flex;align-items:center;gap:8px;font-size:14px}.manager-header nav a{color:var(--navigation-text)}
+
 .manager-intro{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:30px}.manager-intro h1{font-size:34px;letter-spacing:-1px;margin:10px 0 14px}.manager-intro p{line-height:1.6;color:var(--text-muted)}.manager-intro .manager-eyebrow{color:var(--accent-text);font-size:11px;font-weight:bold;letter-spacing:2px}
 .manager-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:30px}.manager-stats article{background:var(--surface);padding:22px;border:1px solid var(--border);border-radius:10px}.manager-stats span{display:block;color:var(--text-quiet);font-size:13px}.manager-stats strong{display:block;font-size:32px;margin:14px 0 8px}
 .manager-panel{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:26px}.manager-section-title{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:24px}.manager-section-title h2{margin:0;font-size:22px}.manager-section-title p,.manager-form fieldset>p{color:var(--text-quiet);font-size:14px;line-height:1.5}
@@ -14,7 +12,7 @@
 .manager-projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.manager-project{border:1px solid var(--border);border-radius:9px;padding:22px;min-width:0}.manager-project-top{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-quiet)}.manager-status{background:var(--surface-raised);border-radius:20px;padding:6px 10px;color:var(--text-muted)}.status-active{background:var(--success-surface);color:var(--success-text)}.status-planning{background:var(--blue-selected);color:var(--blue-link)}.status-completed{background:var(--violet-surface);color:var(--violet-text)}.manager-project h3{margin-bottom:8px;font-size:20px;overflow-wrap:anywhere}.manager-project p{color:var(--text-quiet);font-size:14px;line-height:1.6;overflow-wrap:anywhere}.manager-description{white-space:pre-wrap}.manager-tags{display:flex;flex-wrap:wrap;gap:6px;min-height:26px}.manager-tags span{background:var(--accent-subtle);color:var(--accent-text);font-size:12px;padding:6px 9px;border-radius:5px}.manager-project footer{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border);margin-top:18px;padding-top:16px;font-size:12px;color:var(--text-quiet)}.manager-project footer button{white-space:nowrap}
 .manager-empty{text-align:center;padding:50px 20px;color:var(--text-quiet)}.manager-empty h3{color:var(--text)}.manager-form fieldset{border:0;border-top:1px solid var(--border);margin:20px 0;padding:20px 0}.manager-form legend{font-weight:bold;padding-right:14px}.manager-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.manager-wide{grid-column:1/-1}.manager-repeat{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end;margin-bottom:16px}.manager-period{grid-template-columns:2fr 1.3fr 1.3fr 1fr auto}.manager-form-actions{display:flex;justify-content:flex-end;gap:12px}.manager-error{background:var(--danger-surface);color:var(--danger-text);padding:15px;border-radius:7px}.manager-success{background:var(--success-surface);color:var(--success-text);padding:15px;border-radius:7px}
 @media(max-width:850px){.manager-stats{grid-template-columns:1fr 1fr}.manager-projects{grid-template-columns:1fr}.manager-section-title,.manager-intro{align-items:flex-start;flex-direction:column}.manager-repeat,.manager-period{grid-template-columns:1fr 1fr}}
-@media(max-width:500px){.manager-header{align-items:flex-start;flex-direction:column}.manager-content{padding:24px 14px}.manager-panel{padding:18px}.manager-intro h1{font-size:28px}.manager-fields,.manager-repeat,.manager-period{grid-template-columns:1fr}.manager-filters{flex-direction:column;width:100%}.manager-project footer{align-items:flex-start;flex-direction:column}.manager-stats{gap:10px}.manager-stats article{padding:16px}}
+@media(max-width:500px){.manager-content{padding:24px 14px}.manager-panel{padding:18px}.manager-intro h1{font-size:28px}.manager-fields,.manager-repeat,.manager-period{grid-template-columns:1fr}.manager-filters{flex-direction:column;width:100%}.manager-project footer{align-items:flex-start;flex-direction:column}.manager-stats{gap:10px}.manager-stats article{padding:16px}}
 
 .recommendation-panel{margin-top:24px}.recommendation-card{padding:18px;border:1px solid var(--border);border-radius:8px;margin:12px 0}.recommendation-card h4{margin:0 0 10px}.recommendation-card h4 span{font-size:14px;color:var(--accent-text)}.recommendation-panel p,.recommendation-panel li{line-height:1.6}.recommendation-panel ol{padding-left:24px}
 .gemma-analysis{margin-top:24px;padding-top:20px;border-top:1px solid var(--border)}.gemma-analysis small{display:block;color:var(--text-quiet)}.gemma-analysis article{padding:12px;border-left:3px solid var(--accent-text);margin:12px 0}
@@ -23,8 +21,7 @@
 .manager-page{font-size:14px;line-height:1.5}
 .manager-page *{box-sizing:border-box}
 .manager-content{padding:28px clamp(24px,2.2vw,48px) 48px}
-.manager-header{padding:16px clamp(24px,2.2vw,48px);gap:16px}
-.manager-brand{font-size:21px}.manager-brand .workspace-brand-context{letter-spacing:.08em}
+
 .manager-page button{min-height:40px;padding:9px 14px;border-radius:8px;line-height:1.4;font-size:13px}
 .manager-page input,.manager-page select{height:42px}
 .manager-page input,.manager-page select,.manager-page textarea{border-radius:8px;padding:9px 12px;font-size:14px;line-height:1.5}
@@ -32,19 +29,7 @@
 .manager-page summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
 .manager-page button:not(:disabled):hover{border-color:var(--accent-text);background:var(--accent-subtle)}
 .manager-page .manager-primary:not(:disabled):hover{background:var(--accent-hover);color:var(--on-solid)}
-.manager-page .manager-header nav > button {
-  color: var(--navigation-text);
-  background: transparent;
-  border-color: transparent;
-}
-.manager-page .manager-header nav > button:not(:disabled):hover {
-  background: var(--navigation-hover);
-  border-color: var(--navigation-border);
-}
-.manager-page .manager-header nav > button[aria-pressed="true"] {
-  background: var(--navigation-hover);
-  box-shadow: inset 0 -3px var(--brand-orange);
-}
+
 .manager-page .manager-intro .manager-primary {
   background: var(--brand-orange);
   border-color: var(--orange-indicator);
@@ -124,16 +109,14 @@
  .manager-content{padding:24px}.manager-repeat,.manager-period{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:800px){
- .manager-content{padding:20px}.manager-header{padding:16px 20px}
+ .manager-content{padding:20px}
  .project-workspace-title h1{font-size:24px}
  .manager-panel{padding:20px}.manager-fields{gap:14px}
  .project-workspace-toolbar label{grid-template-columns:minmax(0,220px)}
  .project-workspace-nav{gap:20px}
 }
 @media(max-width:540px){
- .manager-content{padding:16px 14px 32px}.manager-header{padding:14px;gap:12px}
- .manager-header nav{width:100%;justify-content:flex-start;gap:6px;font-size:13px}
- .manager-page .manager-header nav > button{min-height:36px;padding:6px 8px}
+ .manager-content{padding:16px 14px 32px}
  .manager-panel{padding:16px}
  .project-workspace-header{gap:14px}
  .project-workspace-toolbar{align-items:stretch;flex-direction:column;gap:10px}
@@ -292,8 +275,11 @@
 /* Only the active Staffing tab owns the viewport. Let the headers take their
    natural height and pass the remaining space down to the two scroll regions. */
 @media(min-width:1000px) and (min-height:42rem){
- .application-shell:has(> .manager-page--staffing){height:100dvh}
- .application-shell > .manager-page--staffing{flex:1 1 0;height:auto}
+ .application-shell:has(.manager-page--staffing){height:100dvh}
+ .workspace-shell:has(.manager-page--staffing){flex:1 1 0;min-height:0;align-items:stretch}
+ .workspace-shell:has(.manager-page--staffing) :is(.workspace-body,.workspace-content){display:flex;flex-direction:column;flex:1;min-height:0}
+ .workspace-shell:has(.manager-page--staffing) .workspace-topbar{flex:none}
+ .workspace-shell .manager-page--staffing{flex:1 1 0;height:auto}
  .manager-page--staffing{
   height:100dvh;min-height:0;overflow:hidden;display:flex;flex-direction:column;
  }
@@ -301,8 +287,7 @@
   display:flex;flex-direction:column;flex:1;min-height:0;
  }
  .manager-page--staffing .manager-content{padding-block:12px 16px}
- .manager-page--staffing :is(.manager-header,.manager-context-bar,.project-workspace-header,.project-workspace-nav,.recommendation-panel>.workspace-section-heading){flex:none}
- .manager-page--staffing .manager-header{padding-block:10px}
+ .manager-page--staffing :is(.manager-context-bar,.project-workspace-header,.project-workspace-nav,.recommendation-panel>.workspace-section-heading){flex:none}
  .manager-page--staffing .manager-context-bar{margin-bottom:6px}
  .manager-page--staffing .project-workspace-header{padding-block:10px;row-gap:6px}
  .manager-page--staffing .project-workspace-nav{margin-bottom:8px}

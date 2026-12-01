@@ -83,6 +83,7 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
     assert.equal(await graph.isVisible(), false);
     await page.getByRole("list", { name: "Assignment date details" }).getByText("Fixture Engineer").waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole("button", { name: "Open navigation" }).click();
     await page.getByRole("button", { name: "Workforce Capacity" }).click();
     const grid = page.getByRole("region", { name: "Scrollable workforce capacity grid" });
     const employeeLabel = grid.getByRole("button", { name: "Fixture Engineer" });
@@ -96,6 +97,7 @@ test("Planning views keep sticky labels and stay within a narrow viewport", asyn
     assert.ok(Math.abs(labelPosition - (await employeeLabel.boundingBox()).x) < 2);
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Scrollable workforce capacity grid");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole("button", { name: "Open navigation" }).click();
     await page.getByRole("button", { name: "Analytics" }).click();
     const analyticsTable = page.getByRole("table", { name: "Weekly utilization and capacity" });
     await analyticsTable.getByText("40%", { exact: true }).waitFor();
@@ -205,20 +207,21 @@ test("Blue navigation and orange accents remain readable across themes and width
     for (const target of ["manager", "employee"]) {
       role = target;
       await page.goto(origin + (target === "manager" ? "/manager" : "/dashboard"));
-      const header = page.locator(target === "manager" ? ".manager-header" : ".employee-header");
-      await header.waitFor();
-      const brand = header.getByRole("link", { name: new RegExp(`SkillPool ${target} workspace`, "i") });
-      const icon = brand.locator("img");
+      await page.setViewportSize({ width: 1200, height: 900 });
+      const sidebar = page.locator(".workspace-sidebar");
+      await sidebar.waitFor();
+      const icon = sidebar.locator(".workspace-sidebar-brand img");
       await icon.evaluate(element => element.decode());
       assert.equal(await icon.evaluate(element => element.currentSrc),
         await page.locator('link[rel="icon"]').evaluate(element => element.href));
-      const action = target === "manager" ? header.getByRole("button", { name: "Projects" }) : header.getByRole("button", { name: "Sign Out" });
+      const action = target === "manager" ? sidebar.getByRole("button", { name: "Projects" }) : sidebar.getByRole("button", { name: "Sign Out" });
       for (const value of ["light", "dark"]) {
         await theme.selectOption(value);
         for (const width of [1200, 768, 390]) {
           await page.setViewportSize({ width, height: 900 });
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
           await checkFooter();
+          if (width < 980) await page.getByRole("button", { name: "Open navigation" }).click();
           const logo = await icon.boundingBox();
           assert.ok(logo && logo.width === 36 && logo.height === 36);
           if (target === "manager" && width === 390) {
@@ -226,7 +229,7 @@ test("Blue navigation and orange accents remain readable across themes and width
             const status = await page.getByLabel("Status").boundingBox();
             assert.ok(Math.abs(search.x - status.x) < 2 && Math.abs(search.width - status.width) < 2);
           }
-          const computed = await header.evaluate(element => ({
+          const computed = await sidebar.evaluate(element => ({
             bg: getComputedStyle(element).backgroundColor,
             foreground: getComputedStyle(element).color,
           }));
@@ -240,14 +243,17 @@ test("Blue navigation and orange accents remain readable across themes and width
             return (values[0] + .05) / (values[1] + .05);
           };
           assert.ok(contrast(computed.foreground, computed.bg) >= 4.5);
+          if (width < 980) await page.getByRole("button", { name: "Close navigation" }).click();
         }
+        if (value === "light") await page.setViewportSize({ width: 1200, height: 900 });
+        else await page.getByRole("button", { name: "Open navigation" }).click();
         await action.blur();
         await page.keyboard.press("Tab");
         await action.focus();
         assert.notEqual(await action.evaluate(element => getComputedStyle(element).outlineStyle), "none");
         await action.hover();
         assert.notEqual(await action.evaluate(element => getComputedStyle(element).backgroundColor), "rgba(0, 0, 0, 0)");
-        if (value === "light") await page.setViewportSize({ width: 1200, height: 900 });
+        if (value === "dark") await page.getByRole("button", { name: "Close navigation" }).click();
         await capture(page, `${target}-${value}-${value === "light" ? "desktop" : "mobile"}`);
       }
       if (target === "manager") {

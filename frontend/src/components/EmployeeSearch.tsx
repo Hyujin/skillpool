@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { managerApi, type DirectoryEmployee, type ManagerProject, type RecommendationProject } from "../api/managerApi";
 import InvitationDialog from "./InvitationDialog";
 import "./EmployeeSearch.css";
 
-export default function EmployeeSearch({ project, projects, staffingIndex, allocation }: {
-  project: RecommendationProject; projects: ManagerProject[]; staffingIndex: number; allocation: number;
+export default function EmployeeSearch({ project, projects, staffingIndex, allocation, focusRef }: {
+  project: RecommendationProject; projects: ManagerProject[]; staffingIndex: number; allocation: number; focusRef?: Ref<HTMLElement>;
 }) {
   const request = useRef<AbortController | null>(null);
   const [query, setQuery] = useState("");
@@ -37,7 +37,7 @@ export default function EmployeeSearch({ project, projects, staffingIndex, alloc
     }
   }
 
-  return <section className="employee-search" aria-label="Employee Search">
+  return <section className="employee-search" aria-label="Employee Search" ref={focusRef} tabIndex={focusRef ? -1 : undefined}>
     <form onSubmit={search}>
       <input type="search" aria-label="Employee name" placeholder="Search employees by name..."
         maxLength={100} value={query} onChange={event => updateQuery(event.target.value)} />

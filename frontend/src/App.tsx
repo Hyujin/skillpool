@@ -308,7 +308,7 @@ function Portal() {
     <Routes>
       <Route path="/activate" element={<AccountActivation><ThemeControl /></AccountActivation>} />
       <Route path="/administration" element={employee ? (
-        employee.role.toLowerCase() === "admin" ? <AccountAdministration onLogout={handleLogout} />
+        employee.role.toLowerCase() === "admin" ? <AccountAdministration employee={employee} onLogout={handleLogout} />
           : <Navigate to={homePath(employee)} replace />
       ) : <Navigate to="/login" replace />} />
       <Route path="/manager" element={employee ? (

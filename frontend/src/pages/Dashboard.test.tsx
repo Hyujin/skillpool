@@ -64,13 +64,18 @@ it("shows only supported profile actions and labels planned sections without sen
   expect(within(screen.getByRole("region", { name: "Personal details" })).getByText("Coming soon")).toBeVisible();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("link", { name: /Leave Management/ }));
-  expect(within(screen.getByRole("region", { name: "Leave management" })).getByText("Coming soon")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Leave Management/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(initialRequests);
   expect(screen.queryByRole("link", { name: "Manager workspace" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Sign Out" }));
   expect(logout).toHaveBeenCalledOnce();
+});
+
+it("preserves existing direct links to the planned leave section", async () => {
+  render(<MemoryRouter initialEntries={["/dashboard?section=leave"]}><Dashboard employee={employee} onLogout={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "Leave Management", level: 1 })).toBeVisible();
+  expect(within(screen.getByRole("region", { name: "Leave management" })).getByText("Coming soon")).toBeVisible();
 });
 
 it.each([

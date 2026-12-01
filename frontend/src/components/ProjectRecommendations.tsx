@@ -8,7 +8,10 @@ import SentInvitations from "./SentInvitations";
 import { managerApi, ManagerApiError, type AnalystTurn, type Candidate, type ManagerProject, type ProposedRefinement, type RefinementResult, type RecommendationProject, type RecommendationResults as Results } from "../api/managerApi";
 export type { RecommendationProject } from "../api/managerApi";
 
+export type StaffingDestination = "directory" | "analyst" | "recommendations";
+
 export interface StaffingActions {
+  openDestination: (destination: StaffingDestination) => void;
   findCandidates: (index: number) => void;
   viewInvitations: (role: string) => void;
 }
@@ -124,7 +127,18 @@ export default function ProjectRecommendations({ project, projects = [], actions
     if (index === staffingIndex) return;
     setStaffingIndex(index); setResults(null); setScenario(null); setShowOriginal(false); setError(""); setLoadingFor(null);
   }
+  const directory = useRef<HTMLElement>(null);
+  const analyst = useRef<HTMLDivElement>(null);
+  const criteriaPanel = useRef<HTMLDivElement>(null);
   useImperativeHandle(actionsRef, () => ({
+    openDestination(destination) {
+      setCollapsed(false);
+      const target = { directory, analyst, recommendations: criteriaPanel }[destination];
+      requestAnimationFrame(() => {
+        target.current?.focus({ preventScroll: true });
+        target.current?.scrollIntoView?.({ block: "nearest" });
+      });
+    },
     findCandidates(index) {
       if (loading || outdated) return;
       selectStaffingRole(index); setCollapsed(false);
@@ -144,15 +158,15 @@ export default function ProjectRecommendations({ project, projects = [], actions
   return <section className="recommendation-panel" aria-label="Employee recommendations">
     <div className="workspace-section-heading"><div><p className="manager-eyebrow">STAFFING</p><h2>Suitable employees</h2></div><div className="staffing-heading-actions"><button type="button" aria-expanded={!collapsed} aria-controls={staffingPanelId} onClick={() => setCollapsed(value => !value)}>{collapsed ? "Expand staffing" : "Collapse staffing"}</button></div></div>
     <div id={staffingPanelId} className="staffing-workspace" hidden={collapsed}>
-      <div className="manager-panel staffing-analyst">
+      <div className="manager-panel staffing-analyst" ref={analyst} tabIndex={-1}>
         <AnalystChat projectId={project.id} criteria={activeCriteria} results={active}
           outdated={changed} onStale={markStale} baselineAllocation={scenario?.original.required_allocation} onApply={apply} />
       </div>
       <section className="manager-panel staffing-results" aria-label="Staffing results">
         {changed && <p className="manager-state manager-state--warning" role="status">Recommendations are outdated. Save or reload the project, then refresh.</p>}
         {stale && onReloadProject && <button type="button" disabled={outdated} onClick={onReloadProject}>Reload saved project</button>}
-        <EmployeeSearch project={project} projects={projects} staffingIndex={staffingIndex} allocation={allocation} />
-        <div className="recommendation-criteria" aria-label="Recommendation criteria"><div className="recommendation-controls">
+        <EmployeeSearch project={project} projects={projects} staffingIndex={staffingIndex} allocation={allocation} focusRef={directory} />
+        <div className="recommendation-criteria" ref={criteriaPanel} tabIndex={-1} aria-label="Recommendation criteria"><div className="recommendation-controls">
           <label>Staffing role<select ref={roleSelect} value={staffingIndex} disabled={loading || outdated}
             onChange={event => selectStaffingRole(Number(event.target.value))}>{project.staffing.map((need, index) => <option key={index} value={index}>{need.role} ({need.seniority})</option>)}</select></label>
           <label>Required allocation (%)<input type="number" min={1} max={100} step={1} value={allocation} disabled={outdated}

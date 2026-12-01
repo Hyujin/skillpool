@@ -1,8 +1,7 @@
 import { useState } from "react";
-import ThemeControl from "../components/ThemeControl";
+import WorkspaceShell from "../components/WorkspaceShell";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
-import WorkspaceBrand from "../components/WorkspaceBrand";
 import EmployeeInvitationInbox from "../components/EmployeeInvitationInbox";
 import EmployeeProfile from "../components/EmployeeProfile";
 import SkillsOverview from "../components/SkillsOverview";
@@ -34,28 +33,23 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
   const canManage = ["manager", "admin"].includes(employee.role.toLowerCase());
 
   return (
-    <main className="dashboard-page employee-portal">
-      <header className="employee-header">
-        <Link className="employee-brand" to={sectionPath("overview")}>
-          <WorkspaceBrand context="Employee workspace" />
-        </Link>
-        <div className="employee-header-actions">
-          <ThemeControl />
-          {canManage && <Link to="/manager">Manager workspace</Link>}
-          <button type="button" onClick={onLogout}>Sign Out</button>
-        </div>
-      </header>
-
+    <WorkspaceShell employee={employee} workspace="Employee workspace" home={{ to: sectionPath("overview") }} navigationLabel="Employee sections"
+      onLogout={onLogout} groups={[
+        { label: "Employee", items: [
+          { label: "Overview", icon: "home", to: sectionPath("overview"), active: overview },
+          { label: "My Profile", icon: "person", to: sectionPath("profile"), active: section === "profile" },
+          { label: "Skills & Certifications", icon: "review", to: sectionPath("qualifications"), active: section === "qualifications" },
+          { label: "Project Experience", icon: "work", to: sectionPath("experience"), active: section === "experience" },
+          { label: "Project Invitations / Inbox", icon: "inbox", to: sectionPath("inbox"), active: section === "inbox" },
+          { label: "Performance", icon: "chart", to: sectionPath("performance"), active: section === "performance" },
+        ] },
+        { label: "Workspaces", items: [
+          ...(canManage ? [{ label: "Manager workspace", icon: "work" as const, to: "/manager" }] : []),
+          ...(employee.role.toLowerCase() === "admin" ? [{ label: "Administration", icon: "people" as const, to: "/administration" }] : []),
+        ] },
+      ]}>
+      <main className="dashboard-page employee-portal">
       <div className="employee-content">
-        <nav className="employee-nav" aria-label="Employee sections">
-          {sections.map(item => (
-            <Link key={item.id} to={sectionPath(item.id)}
-              aria-current={item.id === section ? "page" : undefined}>
-              {item.label}{"planned" in item && <small>Planned</small>}
-            </Link>
-          ))}
-        </nav>
-
         <header className="employee-view-heading">
           <h1>{overview ? `Welcome back, ${employee.full_name}` : label}</h1>
           {overview && <p>Manage your profile, qualifications, and project experience.</p>}
@@ -110,6 +104,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
           </div>
         </div>
       </div>
-    </main>
+      </main>
+    </WorkspaceShell>
   );
 }

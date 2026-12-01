@@ -15,36 +15,7 @@
   outline-offset: 3px;
 }
 
-.employee-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  padding: 16px var(--employee-gutter);
-  border-bottom: 1px solid var(--navigation-border);
-  background: var(--navigation);
-  color: var(--navigation-text);
-}
-
-.employee-portal .employee-brand {
-  color: inherit;
-  font-size: 21px;
-  font-weight: 750;
-  text-decoration: none;
-}
-
-.employee-brand .workspace-brand-context {
-  display: block;
-  color: var(--navigation-muted);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
-.employee-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.employee-header-actions button, .employee-profile-link {
+.employee-profile-link {
   display: inline-flex;
   align-items: center;
   min-height: 40px;
@@ -58,42 +29,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.employee-header-actions button {
-  color: var(--navigation-text);
-  border-color: var(--navigation-border);
-  background: transparent;
-}
-
 .employee-content { padding: 16px var(--employee-gutter) 40px; }
-.employee-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px clamp(6px, 1.2vw, 20px);
-  border-bottom: 1px solid var(--employee-border);
-}
-
-.employee-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 8px 6px;
-  border-bottom: 3px solid transparent;
-  color: var(--employee-muted);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.employee-nav a:hover, .employee-nav a[aria-current="page"] { color: var(--employee-accent); }
-.employee-nav a[aria-current="page"] { border-bottom-color: var(--orange-indicator); }
-.employee-nav a:focus-visible { outline-offset: -3px; }
-.employee-nav small {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--surface-raised);
-  color: var(--text-secondary);
-  font-size: 10px;
-}
 
 .employee-view-heading { margin: 20px 0; }
 .employee-view-heading h1 {
@@ -128,14 +64,11 @@
 .employee-portal .profile-details { padding-top: 14px; gap: 10px; }
 .employee-portal .profile-role-badge { background: var(--success-surface); color: var(--success-text); }
 .employee-profile-link { margin-top: 16px; }
-.employee-profile-link:hover, .employee-header-actions button:hover {
+.employee-profile-link:hover {
   background: var(--accent-subtle);
   border-color: var(--employee-accent);
 }
-.employee-header-actions button:hover {
-  background: var(--navigation-hover);
-  color: var(--navigation-text);
-}
+
 
 .employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button) { background: var(--accent-solid); }
 .employee-portal :is(.skills-add-button, .skills-submit, .skills-expand-button):hover:not(:disabled) { background: var(--accent-hover); }

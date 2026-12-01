@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import type { RefObject } from "react";
 import type { ManagerProject, ManagerSection, Skill } from "../../api/managerApi";
 import ProjectRecommendations, { type StaffingActions } from "../../components/ProjectRecommendations";
 import ProjectStaffingTimeline from "./ProjectStaffingTimeline";
@@ -8,12 +8,11 @@ import type { ProjectEditorState } from "./useProjectEditor";
 
 const sections: ManagerSection[] = ["Overview", "Requirements", "Staffing", "Staffing Progress", "Timeline"];
 export default function ProjectWorkspace({ project, projects, catalog, section, onSection, onSelect, onBack,
-  onEdit, editor, loading, onReload }: {
+  onEdit, editor, loading, onReload, staffingActions }: {
   project: ManagerProject; projects: ManagerProject[]; catalog: Skill[]; section: ManagerSection;
   onSection: (section: ManagerSection) => void; onSelect: (project: ManagerProject) => void;
-  onBack: () => void; onEdit: () => void; editor: ProjectEditorState; loading: boolean; onReload: () => void;
+  onBack: () => void; onEdit: () => void; editor: ProjectEditorState; loading: boolean; onReload: () => void; staffingActions: RefObject<StaffingActions | null>;
 }) {
-  const staffingActions = useRef<StaffingActions>(null);
   return <section className="project-workspace" aria-label="Project workspace">
     <header className="manager-panel project-workspace-header">
       <div className="project-workspace-toolbar"><button type="button" onClick={onBack} disabled={editor.saving}>Back to projects</button>

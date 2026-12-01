@@ -1,16 +1,15 @@
-import WorkspaceBrand from "../../components/WorkspaceBrand";
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import WorkspaceShell from "../../components/WorkspaceShell";
+import { useEffect, useRef, useState } from "react";
 import type { Employee } from "../../App";
 import { managerApi, type ManagerProject, type ManagerSection, type Skill } from "../../api/managerApi";
 import { useProjectEditor } from "./useProjectEditor";
-import ThemeControl from "../../components/ThemeControl";
 import ManagerInvitationInbox from "./ManagerInvitationInbox";
 import WorkforceCapacity from "./WorkforceCapacity";
 import PerformanceWorkspace from "../performance/PerformanceWorkspace";
 import WorkforceAnalytics from "./WorkforceAnalytics";
 import ProjectEditor from "./ProjectEditor";
 import ProjectList from "./ProjectList";
+import type { StaffingActions, StaffingDestination } from "../../components/ProjectRecommendations";
 import ProjectWorkspace from "./ProjectWorkspace";
 
 export default function ManagerWorkspace({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
@@ -25,6 +24,7 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   const [query, setQuery] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [activeSection, setActiveSection] = useState<ManagerSection>("Overview");
+  const staffingActions = useRef<StaffingActions>(null);
   const editor = useProjectEditor({ setProjects, onSaved: saved => {
     setProjects(previous => previous.some(item => item.id === saved.id)
       ? previous.map(item => item.id === saved.id ? saved : item) : [saved, ...previous]);
@@ -61,14 +61,21 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
     if (editor.openProject()) { setSelectedProjectId(null); setActiveSection("Overview"); }
   }
   function back() {
-    if (!editor.closeEditor()) return;
+    if (!editor.closeEditor()) return false;
     editor.setMessage("");
     setView("projects");
     setSelectedProjectId(null); setActiveSection("Overview");
+    return true;
   }
   function leave(action: () => void) {
-    if (!editor.closeEditor()) return;
+    if (!editor.closeEditor()) return false;
     action();
+    return true;
+  }
+  function openStaffing(destination: StaffingDestination) {
+    setView("projects");
+    setActiveSection("Staffing");
+    staffingActions.current?.openDestination(destination);
   }
   function reloadProjects() {
     if (editor.editing !== null || editor.saving) return;
@@ -76,24 +83,35 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
   }
   const headcount = projects.filter(p => !["Completed", "Cancelled"].includes(p.status))
     .reduce((sum, project) => sum + project.staffing.reduce((total, need) => total + need.headcount, 0), 0);
-  return <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${view === "projects" && selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
-    <header className="manager-header"><Link to="/manager" className="manager-brand" onClick={event => { event.preventDefault(); back(); }}><WorkspaceBrand context="Manager workspace" /></Link>
-      <nav aria-label="Workspace"><ThemeControl />
-        <button type="button" aria-pressed={view === "projects"} onClick={() => setView("projects")}>Projects</button>
-        <button type="button" aria-pressed={view === "inbox"} disabled={editor.saving}
-          onClick={() => { if (editor.closeEditor()) setView("inbox"); }}>
-          Invitations / Inbox {unread ? <span aria-label={`${unread} unread conversations`}>({unread})</span> : null}
-        </button>
-        <button type="button" aria-pressed={view === "capacity"} disabled={editor.saving}
-          onClick={() => { if (editor.closeEditor()) setView("capacity"); }}>Workforce Capacity</button>
-        <button type="button" aria-pressed={view === "analytics"} disabled={editor.saving}
-          onClick={() => leave(() => setView("analytics"))}>Analytics</button>
-        <button type="button" aria-pressed={view === "performance"} disabled={editor.saving}
-          onClick={() => leave(() => setView("performance"))}>Performance</button>
-        {employee.role.toLowerCase() === "admin" && <Link to="/administration"
-          onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>Administration</Link>}
-        <Link to="/dashboard" onClick={event => { if (!editor.closeEditor()) event.preventDefault(); }}>My employee profile</Link>
-        <button onClick={() => leave(onLogout)} disabled={editor.saving}>Sign Out</button></nav></header>
+  return <WorkspaceShell employee={employee} workspace="Manager workspace" home={{ action: back }} navigationLabel="Workspace"
+    logoutDisabled={editor.saving} onLogout={() => leave(onLogout)} groups={[
+      { label: "Projects", items: [
+        { label: "Projects", icon: "work", active: view === "projects", action: () => setView("projects") },
+        { label: "Invitations / Inbox", icon: "inbox", active: view === "inbox", disabled: editor.saving,
+          badge: unread ? <span className="workspace-nav-badge" aria-label={`${unread} unread conversations`}>({unread})</span> : null,
+          action: () => leave(() => setView("inbox")) },
+      ] },
+      { label: "Selected project", items: selectedProject && editor.editing !== "new" ? [
+        { label: "Employee Search", icon: "search", focusesDestination: true, action: () => openStaffing("directory") },
+        { label: "Team Recommendations", icon: "people", focusesDestination: true, action: () => openStaffing("recommendations") },
+        { label: "AI Analyst", icon: "chat", focusesDestination: true, action: () => openStaffing("analyst") },
+        { label: "Staffing Progress", icon: "chart", current: view === "projects" && activeSection === "Staffing Progress",
+          action: () => { setView("projects"); setActiveSection("Staffing Progress"); } },
+      ] : [] },
+      { label: "Workforce", items: [
+        { label: "Workforce Capacity", icon: "calendar", active: view === "capacity", disabled: editor.saving,
+          action: () => leave(() => setView("capacity")) },
+        { label: "Analytics", icon: "chart", active: view === "analytics", disabled: editor.saving,
+          action: () => leave(() => setView("analytics")) },
+        { label: "Performance", icon: "review", active: view === "performance", disabled: editor.saving,
+          action: () => leave(() => setView("performance")) },
+      ] },
+      { label: "Workspaces", items: [
+        ...(employee.role.toLowerCase() === "admin" ? [{ label: "Administration", icon: "people" as const, to: "/administration", beforeNavigate: editor.closeEditor }] : []),
+        { label: "My employee profile", icon: "person", to: "/dashboard", beforeNavigate: editor.closeEditor },
+      ] },
+    ]}>
+    <main className={`manager-page${selectedProjectId !== null ? " manager-page--project" : ""}${view === "projects" && selectedProject && activeSection === "Staffing" && editor.editing !== "new" ? " manager-page--staffing" : ""}`}>
     <div className="manager-content">{view === "inbox" && <ManagerInvitationInbox onUnread={setUnread} />}
       {view === "capacity" && <WorkforceCapacity />}
       {view === "performance" && <PerformanceWorkspace />}
@@ -116,12 +134,13 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
       {editor.editing === "new" ? <ProjectEditor editor={editor} catalog={catalog} /> : selectedProject ?
         <ProjectWorkspace key={selectedProject.id} project={selectedProject} projects={projects} catalog={catalog}
           section={activeSection} onSection={setActiveSection} onSelect={select} onBack={back} onEdit={() => edit(selectedProject)}
-          editor={editor} loading={loading} onReload={reloadProjects} /> : selectedProjectId !== null ?
+          editor={editor} loading={loading} onReload={reloadProjects} staffingActions={staffingActions} /> : selectedProjectId !== null ?
           <section className="manager-panel"><p role="alert">This project is unavailable or you no longer have access.</p><button onClick={back}>Back to projects</button>
             {editor.editing === selectedProjectId && <ProjectEditor editor={editor} catalog={catalog} />}</section> :
           <ProjectList projects={projects} catalog={catalog} loading={loading} error={loadError} onEdit={edit} onSelect={select} onCreate={create}
             filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} />}
       </div>
     </div>
-  </main>;
+    </main>
+  </WorkspaceShell>;
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE_URL, authFetch } from "../../api/authFetch";
-import ThemeControl from "../../components/ThemeControl";
-import WorkspaceBrand from "../../components/WorkspaceBrand";
+import WorkspaceShell from "../../components/WorkspaceShell";
+import type { Employee } from "../../App";
 import "./AccountAdministration.css";
 
 type Role = "employee" | "manager" | "admin";
@@ -94,7 +94,7 @@ function ImportRows({ rows }: { rows: Row[] }) {
   </>;
 }
 
-export default function AccountAdministration({ onLogout }: { onLogout: () => void }) {
+export default function AccountAdministration({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [tab, setTab] = useState<Tab>("accounts");
@@ -197,14 +197,23 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
     <button type="button" onClick={() => setShowCode(false)}>Hide code</button>
   </div> : <button type="button" onClick={() => setShowCode(true)}>Show activation code</button>);
 
-  return <main className="account-administration">
-    <header className="account-actions">
-      <WorkspaceBrand context="Administration" />
-      <ThemeControl />
-      <Link to="/manager">Manager workspace</Link>
-      <button type="button" onClick={onLogout}>Sign Out</button>
+  return <WorkspaceShell employee={employee} workspace="Administration" navigationLabel="Administration sections"
+    onLogout={onLogout} groups={[
+      { label: "Account administration", items: [
+        { label: "Account directory", icon: "people", active: tab === "accounts", action: () => selectTab("accounts") },
+        { label: "Manual provisioning", icon: "add", active: tab === "create-account", action: () => selectTab("create-account") },
+        { label: "Bulk account import", icon: "upload", active: tab === "bulk-accounts", action: () => selectTab("bulk-accounts") },
+      ] },
+      { label: "Workspaces", items: [
+        { label: "Manager workspace", icon: "work", to: "/manager" },
+        { label: "My employee profile", icon: "person", to: "/dashboard" },
+      ] },
+    ]}>
+    <main className="account-administration">
+    <header className="account-heading">
+      <h1>Account administration</h1>
+      <p>Manage access, provision accounts, and import employees.</p>
     </header>
-    <h1>Account administration</h1>
     <div role="tablist" aria-label="Administration sections" className="account-actions account-tabs">
       {tabs.map(({ id, label }, index) => <button key={id} type="button" role="tab" id={`account-tab-${id}`}
         aria-controls={id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
@@ -314,7 +323,8 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
       </div>
     </section>}
     </section>
-  </main>;
+    </main>
+  </WorkspaceShell>;
 }
 
 export function AccountActivation({ children }: { children?: ReactNode }) {
