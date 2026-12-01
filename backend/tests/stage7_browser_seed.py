@@ -92,6 +92,10 @@ def seed():
         """), {"past": historical, "end": end,
                "changed": datetime.combine(historical+timedelta(days=2), time(), timezone.utc)})
         db.execute(text("""
+            INSERT INTO leave_types(code,name,is_paid)
+            VALUES ('VL','Vacation Leave',true) ON CONFLICT (code) DO NOTHING
+        """))
+        db.execute(text("""
             INSERT INTO leave_requests(employee_id,leave_type_id,start_date,end_date,requested_days,status,employee_remarks)
             SELECT 3,id,:leave,:leave,1,'APPROVED','private leave reason' FROM leave_types WHERE code='VL'
         """), {"leave": monday+timedelta(days=1)})

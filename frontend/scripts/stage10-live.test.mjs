@@ -45,6 +45,10 @@ test("employee, line manager, and area head complete performance reviews against
     await page.getByLabel("Email").fill(`analytics-${account}@example.com`);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign In" }).click();
+    if (account === "admin") {
+      await page.waitForURL(origin + "/administration");
+      await page.goto(origin + "/dashboard?section=performance");
+    }
     return { page, panel: await performance(page, manager), manager };
   }
 
@@ -113,9 +117,10 @@ test("employee, line manager, and area head complete performance reviews against
     const manager = await login("owner", true);
     const line = await login("other", true);
     const area = await login("private", true);
-    const admin = await login("admin", true);
+    const admin = await login("admin", false);
     const adminPanel = admin.panel;
-    assert.equal(await employee.panel.getByLabel("Review period").isDisabled(), true);
+    assert.equal(await employee.panel.getByLabel("Review period").locator("option").evaluateAll(
+      (items, key) => items.some(item => item.value === key), year + "-Q4"), false);
     await missingEmployment.panel.getByText(/employment record is missing a hire date/).waitFor();
     assert.equal(await missingEmployment.panel.getByRole("button", { name: "Start draft" }).isDisabled(), true);
     await adminPanel.getByText("Performance administration", { exact: true }).click();
