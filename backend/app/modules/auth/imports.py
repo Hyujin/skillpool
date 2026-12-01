@@ -161,6 +161,8 @@ def inspect_rows(db, kind, raw):
                 key = email_key(account.email)
                 if account.role == "admin":
                     outcome["message"] = "Create administrators individually with explicit confirmation."
+                elif account.role == "hr":
+                    outcome["message"] = "Create HR accounts individually in Administration."
                 elif key.endswith("@" + SYNTHETIC_DOMAIN) and (not development_enabled() or account.role != "employee"):
                     outcome["message"] = "Synthetic accounts are employee-only and require local development mode."
                 elif addresses[key] > 1:

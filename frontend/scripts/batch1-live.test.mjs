@@ -157,6 +157,38 @@ test("administrator provisions, imports, and activates accounts through the live
     await admin.getByLabel("Search accounts").fill("no-match");
     await admin.getByRole("button", { name: "Search", exact: true }).click();
     await admin.getByText("Showing 0 of 0 accounts", { exact: true }).waitFor();
+
+    await admin.setViewportSize({ width: 1200, height: 844 });
+    await admin.getByRole("tab", { name: "Create account" }).click();
+    const hrEmail = "browser-hr@example.com";
+    await admin.getByLabel("Full name").fill("Browser HR");
+    await admin.getByLabel("Email", { exact: true }).fill(hrEmail);
+    await admin.getByLabel("Role", { exact: true }).selectOption({ label: "HR" });
+    await admin.getByRole("button", { name: "Create account", exact: true }).click();
+    const hrCode = admin.getByLabel(`Activation code for ${hrEmail}`);
+    await hrCode.waitFor();
+    await activate(await hrCode.inputValue(), hrEmail, "/hr");
+    const hr = await page();
+    await login(hr, hrEmail, password, "/hr");
+    await hr.getByRole("heading", { name: "HR Workspace", exact: true }).waitFor();
+    assert.ok(await hr.getByRole("button", { name: /Employee Lifecycle.*Coming Soon/ }).isDisabled());
+    await hr.goto(ui + "/administration");
+    await hr.waitForURL(ui + "/hr");
+    await hr.goto(ui + "/manager");
+    await hr.waitForURL(ui + "/dashboard");
+    await hr.getByRole("link", { name: "HR Workspace", exact: true }).click();
+    await hr.waitForURL(ui + "/hr");
+    await hr.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await hr.evaluate(() => document.documentElement.scrollWidth), 390);
+    const opener = hr.getByRole("button", { name: "Open navigation" });
+    const drawer = hr.getByRole("dialog", { name: "Workspace navigation menu" });
+    await opener.click();
+    assert.ok(await drawer.getByRole("button", { name: /Compensation.*Coming Soon/ }).isDisabled());
+    await hr.keyboard.press("Escape");
+    await hr.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
+    await opener.click();
+    await drawer.getByRole("button", { name: "Sign Out", exact: true }).click();
+    await hr.waitForURL(ui + "/login");
   } finally {
     await browser.close();
   }

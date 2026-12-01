@@ -48,6 +48,7 @@ export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
         ] },
         { label: "Workspaces", items: [
           ...(canManage ? [{ label: "Manager workspace", icon: "work" as const, to: "/manager" }] : []),
+          ...(employee.role.toLowerCase() === "hr" ? [{ label: "HR Workspace", icon: "people" as const, to: "/hr" }] : []),
           ...(employee.role.toLowerCase() === "admin" ? [{ label: "Administration", icon: "people" as const, to: "/administration" }] : []),
         ] },
       ]}>

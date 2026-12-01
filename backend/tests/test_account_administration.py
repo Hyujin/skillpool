@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token
 from app.main import app
 from app.modules.auth.bootstrap import bootstrap_administrator
-from app.modules.auth import administration, bootstrap, imports
+from app.modules.auth import administration, bootstrap, imports, seed_hr
 from app.modules.auth.router import get_db, password_hash
 from app.shared.models import Base, Employee, Skill
 
@@ -66,7 +66,7 @@ def test_manual_authorization_validation_and_activation(client, db_session, admi
         preview(client, auth(person), b"full_name,email", status=403)
     assert post(client, BASE, auth(inactive), form, 403)["detail"]["code"] == "ACCOUNT_INACTIVE"
     post(client, BASE, administrator_headers, {**form, "full_name": "    "}, 422)
-    post(client, BASE, administrator_headers, {**form, "role": "hr"}, 422)
+    post(client, BASE, administrator_headers, {**form, "role": "unsupported"}, 422)
     post(client, BASE, administrator_headers, {**form, "role": "admin"}, 422)
     post(client, BASE, administrator_headers, {**form, "role": "admin", "confirm_administrator": True,
                                               "email": "approved-admin@example.com"}, 201)
@@ -96,6 +96,45 @@ def test_manual_authorization_validation_and_activation(client, db_session, admi
     post(client, "/auth/activate", {}, {"token": expiring["activation_token"], "password": PASSWORD}, 400)
     malformed = client.post("/auth/activate", json={"token": "invalid", "password": "zz!p"})
     assert malformed.status_code == 422 and "zz!p" not in malformed.text
+
+
+def test_hr_activation_and_role_boundaries(client, administrator_headers):
+    form = {"full_name": "Fictional HR", "email": "personnel@example.com", "role": "hr"}
+    result = post(client, BASE, administrator_headers, form, 201)
+    post(client, "/auth/login", {}, {"email": form["email"], "password": PASSWORD}, 401)
+    activation = {"token": result["activation_token"], "password": PASSWORD}
+    post(client, "/auth/activate", {}, activation, 204)
+    post(client, "/auth/activate", {}, activation, 400)
+    login = post(client, "/auth/login", {}, {"email": form["email"], "password": PASSWORD}, 200)
+    assert login["employee"]["role"] == "hr"
+    headers = {"Authorization": f"Bearer {login['access_token']}"}
+    assert client.get("/auth/me", headers=headers).json()["role"] == "hr"
+    assert client.get("/employees/me/profile", headers=headers).status_code == 200
+    assert client.get("/manager/projects", headers=headers).status_code == 403
+    assert client.get("/performance/administration/cycles", headers=headers).status_code == 403
+    assert client.get(BASE, headers=headers).status_code == 403
+    post(client, BASE, headers, form, 403)
+
+
+def test_hr_seed_is_idempotent_and_refuses_live_targets(client, db_session, test_database, monkeypatch, tmp_path):
+    if os.getenv("TEST_DISPOSABLE_POSTGRES") != "1":
+        pytest.skip("HR seed requires a disposable PostgreSQL server on a separate port.")
+    monkeypatch.setattr(seed_hr, "DATABASE_URL", test_database.url)
+    monkeypatch.setenv("SKILLPOOL_ENVIRONMENT", "development")
+    path = tmp_path / "activation.txt"
+    with pytest.raises(ValueError, match="explicit local development"):
+        seed_hr.seed_hr_account(db_session, "teyvatcore_test", path)
+    monkeypatch.setenv("SKILLPOOL_SEED_HR", "1")
+    with pytest.raises(ValueError, match="disposable"):
+        seed_hr.seed_hr_account(db_session, "teyvatcore", path)
+    assert seed_hr.seed_hr_account(db_session, "teyvatcore_test", path)
+    code = path.read_text().strip()
+    assert not seed_hr.seed_hr_account(db_session, "teyvatcore_test", path)
+    assert path.read_text().strip() == code
+    post(client, "/auth/activate", {}, {"token": code, "password": PASSWORD}, 204)
+    assert not seed_hr.seed_hr_account(db_session, "teyvatcore_test", tmp_path / "second.txt")
+    assert not (tmp_path / "second.txt").exists()
+    assert db_session.scalar(select(func.count()).select_from(Employee).where(Employee.email == seed_hr.HR_FIXTURE_EMAIL)) == 1
 
 
 def test_numbered_account_pages_return_filtered_total(client, db_session, administrator_headers):

@@ -3,9 +3,10 @@
 An active Systems Administrator lands in **Administration** after signing in and can switch to their Employee Workspace. Manager Workspace and manager APIs require the separately assigned Project Manager role.
 The account list supports name/email search and paging. It distinguishes
 pending activation, active, and inactive accounts. The application supports
-employee, manager, and administrator provisioning. Existing HR reference data
-is separate. A functional HR role would require explicit permissions,
-resource boundaries, and its own UI and API authorization tests.
+employee, manager, administrator, and HR provisioning. HR accounts land in a
+limited workspace shell and retain employee self-service. The HR role itself
+grants no personnel-data access or approval authority. See
+[HR role enablement](HR_ROLE_ENABLEMENT.md).
 
 There is no self-registration route. The account endpoints use the current
 active administrator role from PostgreSQL. Creating another administrator

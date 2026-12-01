@@ -115,7 +115,8 @@ describe("Manager authentication and routing", () => {
     expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 
-  it.each(["manager", "employee"])("sends a newly authenticated %s to the correct dashboard", async role => {
+  it.each([["manager", "/manager"], ["employee", "/dashboard"], ["hr", "/hr"]])(
+    "sends a newly authenticated %s to the correct dashboard", async (role, destination) => {
     window.history.replaceState({}, "", "/login");
     const fetch = vi.fn().mockResolvedValue(json({ employee: { ...employee, role }, access_token: "new-session", token_type: "bearer", message: "Login successful" }));
     vi.stubGlobal("fetch", fetch);
@@ -124,8 +125,31 @@ describe("Manager authentication and routing", () => {
     await user.type(await screen.findByLabelText("Work Email"), employee.email);
     await user.type(screen.getByLabelText("Password", { exact: true }), "ExamplePassword123!");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
-    await waitFor(() => expect(window.location.pathname).toBe(role === "manager" ? "/manager" : "/dashboard"));
+    await waitFor(() => expect(window.location.pathname).toBe(destination));
     expect(sessionStorage.getItem("skillpool_access_token")).toBe("new-session");
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:8000/auth/login", expect.objectContaining({ method: "POST" }));
+  });
+
+  it.each(["employee", "manager", "admin"])("keeps %s accounts out of the HR workspace", async role => {
+    window.history.replaceState({}, "", "/hr");
+    sessionStorage.setItem("skillpool_access_token", "non-hr-session");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => url.endsWith("/auth/me")
+      ? json({ ...employee, role }) : json({ accounts: [], page: 1, total: 0 })));
+    render(<App />);
+    await waitFor(() => expect(window.location.pathname).not.toBe("/hr"));
+    expect(screen.queryByRole("heading", { name: "HR Workspace" })).not.toBeInTheDocument();
+  });
+
+  it("restores HR access with planned areas disabled and signs out through the shared shell", async () => {
+    window.history.replaceState({}, "", "/hr");
+    sessionStorage.setItem("skillpool_access_token", "hr-session");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "hr" })));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "HR Workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Employee Lifecycle.*Coming Soon/ })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Employee Workspace" })).toHaveAttribute("href", "/dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 });

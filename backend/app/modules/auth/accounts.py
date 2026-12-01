@@ -15,7 +15,7 @@ from app.shared.models import Employee
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150,
                                          pattern=r"^[^\x00-\x1f\x7f]+$")]
 Password = Annotated[str, Field(min_length=12, max_length=128)]
-Role = Literal["employee", "manager", "admin"]
+Role = Literal["employee", "manager", "admin", "hr"]
 SYNTHETIC_DOMAIN = "synthetic.skillpool.example.com"
 PENDING_PASSWORD = "!activation_required"
 

@@ -5,7 +5,7 @@ import WorkspaceShell from "../../components/WorkspaceShell";
 import type { Employee } from "../../App";
 import "./AccountAdministration.css";
 
-type Role = "employee" | "manager" | "admin";
+type Role = "employee" | "manager" | "admin" | "hr";
 type Account = { id: number; email: string; full_name: string; role: string; is_active: boolean; pending_activation: boolean };
 type Activation = { id: number; email: string; activation_token: string };
 type Row = { row: number; email: string; status: string; message: string; full_name?: string; role?: Role };
@@ -277,7 +277,8 @@ export default function AccountAdministration({ employee, onLogout }: { employee
           <label>Full name<input name="name" required maxLength={150} /></label>
           <label>Email<input name="email" type="text" inputMode="email" required maxLength={255} /></label>
           <label>Role<select aria-label="Role" value={role} onChange={event => setRole(event.target.value as Role)}>
-            <option value="employee">Employee</option><option value="manager">Manager</option><option value="admin">Administrator</option>
+            <option value="employee">Employee</option><option value="manager">Manager</option>
+            <option value="hr">HR</option><option value="admin">Administrator</option>
           </select></label>
         </div>
         <label className="account-check"><input name="active" type="checkbox" defaultChecked /> Enable sign-in after activation</label>
