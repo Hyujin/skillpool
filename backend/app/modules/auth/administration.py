@@ -18,10 +18,14 @@ from app.modules.auth.imports import (
     ensure_synthetic_titles, inspect_rows,
     issue_confirmation, synthetic_document, synthetic_facts, verify_confirmation,
 )
-from app.modules.auth.router import get_db, require_administrator
+from app.core.authorization import Permission
+from app.modules.auth.router import get_db, require_permission
 from app.shared.models import Employee, Skill
 
 router = APIRouter(prefix="/administration/accounts", tags=["Account administration"])
+
+require_account_directory = require_permission(Permission.ACCOUNT_DIRECTORY, detail="Administrator access required")
+require_account_provisioning = require_permission(Permission.ACCOUNT_PROVISION, detail="Administrator access required")
 
 
 @router.get("")
@@ -29,7 +33,7 @@ def list_accounts(response: Response, q: str = Query("", max_length=150),
                   after: int = Query(0, ge=0, le=2147483647),
                   limit: int = Query(25, ge=1, le=100),
                   page: int | None = Query(None, ge=1, le=2147483647),
-                  db: Session = Depends(get_db), _: Employee = Depends(require_administrator)):
+                  db: Session = Depends(get_db), _: Employee = Depends(require_account_directory)):
     response.headers["Cache-Control"] = "no-store"
     query = select(Employee.id, Employee.full_name, Employee.email, Employee.role, Employee.is_active,
                    (Employee.hashed_password == PENDING_PASSWORD).label("pending_activation"))
@@ -51,7 +55,7 @@ def list_accounts(response: Response, q: str = Query("", max_length=150),
 
 @router.post("", status_code=201)
 def create_account(payload: CreateAccount, response: Response,
-                   db: Session = Depends(get_db), _: Employee = Depends(require_administrator)):
+                   db: Session = Depends(get_db), _: Employee = Depends(require_account_provisioning)):
     require_activation_schema(db)
     if payload.role == "admin" and not payload.confirm_administrator:
         raise HTTPException(422, "Explicitly confirm administrator provisioning.")
@@ -67,7 +71,7 @@ def create_account(payload: CreateAccount, response: Response,
 
 @router.post("/{employee_id:int}/activation")
 def renew_activation(employee_id: int, response: Response,
-                     db: Session = Depends(get_db), _: Employee = Depends(require_administrator)):
+                     db: Session = Depends(get_db), _: Employee = Depends(require_account_provisioning)):
     require_activation_schema(db)
     employee = db.scalar(select(Employee).where(Employee.id == employee_id).with_for_update())
     if not employee or employee.hashed_password != PENDING_PASSWORD:
@@ -89,13 +93,13 @@ def download(content, filename):
 
 
 @router.get("/import/template")
-def import_template(_: Employee = Depends(require_administrator)):
+def import_template(_: Employee = Depends(require_account_provisioning)):
     return download(csv_document([HEADERS, ("Example Employee", "example@example.com", "employee", "true")]),
                     "skillpool-accounts-template.csv")
 
 
 @router.get("/synthetic")
-def synthetic_file(count: int = 100, _: Employee = Depends(require_administrator)):
+def synthetic_file(count: int = 100, _: Employee = Depends(require_account_provisioning)):
     if not development_enabled():
         raise HTTPException(403, "Synthetic generation is restricted to local development.")
     if count not in {100, 250, 500}:
@@ -118,7 +122,7 @@ def validation_summary(results):
 
 @router.post("/import/preview")
 async def preview_import(request: Request, response: Response, format: Literal["csv", "xlsx"],
-                         db: Session = Depends(get_db), actor: Employee = Depends(require_administrator)):
+                         db: Session = Depends(get_db), actor: Employee = Depends(require_account_provisioning)):
     raw = await read_file(request)
 
     def inspect():
@@ -134,7 +138,7 @@ async def preview_import(request: Request, response: Response, format: Literal["
 @router.post("/import/confirm")
 async def confirm_import(request: Request, response: Response, format: Literal["csv", "xlsx"],
                          confirmation: str = Header(max_length=CONFIRMATION_LENGTH, alias="X-Import-Confirmation"),
-                         db: Session = Depends(get_db), actor: Employee = Depends(require_administrator)):
+                         db: Session = Depends(get_db), actor: Employee = Depends(require_account_provisioning)):
     raw = await read_file(request)
 
     def execute():

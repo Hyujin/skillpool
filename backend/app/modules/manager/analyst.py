@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import engine
 from app.modules.auth.router import bearer_scheme, get_current_employee
+from app.core.authorization import Permission, enforce_permission
 from app.modules.manager.recommendation_repository import load_facts
 from app.modules.manager.recommendation_schemas import RecommendationRequest
 from app.modules.manager.recommendations import recommend
@@ -44,10 +45,9 @@ def get_analysis_session_factory():
 
 
 def authorize(credentials, factory):
-    from app.modules.manager.router import require_manager
     with factory() as db:
         employee=get_current_employee(credentials,db)
-        require_manager(employee)
+        enforce_permission(employee, Permission.CANDIDATE_EVALUATE, detail="Manager access required")
         return employee.id
 
 

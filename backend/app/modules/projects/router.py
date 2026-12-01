@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, undefer
 from sqlalchemy import select, text
 
 
-from app.modules.auth.router import get_current_employee, get_db
+from app.core.authorization import Permission
+from app.modules.auth.router import require_permission, get_db
 from app.modules.projects.invitation_chat import (
     InvitationMessage, InvitationThread, MessageInput, read_thread, send_message,
 )
@@ -39,7 +40,7 @@ router = APIRouter(
 @router.get("/me")
 def get_my_projects(
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.EXPERIENCE_SELF)),
 ):
     """Retrieve complete project details assigned to the employee."""
 
@@ -103,7 +104,7 @@ def get_my_projects(
 def create_my_project(
     payload: EmployeeProjectCreate,
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.EXPERIENCE_SELF)),
 ):
     """Create a project and assign it to the authenticated employee."""
 
@@ -156,42 +157,42 @@ def create_my_project(
 
 @router.get("/me/invitations", response_model=list[InboxInvitation])
 def my_project_invitations(db: Session = Depends(get_db),
-                           employee: Employee = Depends(get_current_employee)):
+                           employee: Employee = Depends(require_permission(Permission.INVITATION_RESPOND))):
     return list_invitations(db, employee.id)
 
 
 @router.patch("/me/invitations/{invitation_id}", response_model=InvitationResponseResult)
 def respond_to_my_invitation(payload: InvitationResponseInput, invitation_id: int = Path(ge=1, le=9223372036854775807),
-                             db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+                             db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_RESPOND))):
     return respond_to_invitation(db, employee.id, invitation_id, payload)
 
 
 @router.post("/me/invitations/{invitation_id}/assignment-dates", status_code=204)
 def accept_my_assignment_dates(reference: ProposalReference, invitation_id: int = Path(ge=1),
-                               db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+                               db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_RESPOND))):
     accept_dates(db, invitation_id, employee.id, reference)
 
 
 @router.get("/me/assignment-changes")
-def my_assignment_changes(db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+def my_assignment_changes(db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_RESPOND))):
     return [dict(row) for row in employee_changes(db, employee.id)]
 
 
 @router.post("/me/assignment-changes/{change_id}/response", status_code=204)
 def respond_to_my_assignment_change(payload: ChangeResponse, change_id: int = Path(ge=1, le=9223372036854775807),
-                                    db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+                                    db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_RESPOND))):
     respond_to_change(db, change_id, employee.id, payload)
 
 
 @router.get("/invitations/{invitation_id}/messages", response_model=InvitationThread)
 def invitation_messages(invitation_id: int = Path(ge=1, le=9223372036854775807),
-                        db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+                        db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_PARTICIPATE))):
     return read_thread(db, employee, invitation_id)
 
 
 @router.post("/invitations/{invitation_id}/messages", response_model=InvitationMessage)
 def create_invitation_message(payload: MessageInput, invitation_id: int = Path(ge=1, le=9223372036854775807),
-                               db: Session = Depends(get_db), employee: Employee = Depends(get_current_employee)):
+                               db: Session = Depends(get_db), employee: Employee = Depends(require_permission(Permission.INVITATION_PARTICIPATE))):
     return send_message(db, employee, invitation_id, payload)
 
 
@@ -201,7 +202,7 @@ def update_my_project(
 payload: ProjectUpdate,
     project_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.EXPERIENCE_SELF)),
 ):
     """Update a project created by the authenticated employee."""
 
@@ -320,7 +321,7 @@ payload: ProjectUpdate,
 def delete_my_project(
     project_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.EXPERIENCE_SELF)),
 ):
     """Delete a project created by the authenticated employee."""
 

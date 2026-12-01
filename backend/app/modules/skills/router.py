@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from fastapi import Path
 
-from app.modules.auth.router import get_current_employee, get_db
+from app.core.authorization import Permission
+from app.modules.auth.router import get_db, require_permission
 from app.shared.models import Employee, EmployeeSkill, Skill
 
 from fastapi import HTTPException, status
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/skills", tags=["Skills"])
 @router.get("")
 def get_skills(
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Retrieve all standardized technical skills."""
     skills = db.scalars(
@@ -50,7 +51,7 @@ def get_skills(
 @router.get("/me")
 def get_my_skills(
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Retrieve skills belonging to the authenticated employee."""
     results = db.execute(
@@ -82,7 +83,7 @@ def get_my_skills(
 def add_my_skill(
     data: EmployeeSkillCreate,
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Add a catalog skill to the authenticated employee's profile."""
 
@@ -141,7 +142,7 @@ def update_my_skill(
     data: EmployeeSkillUpdate,
     employee_skill_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Update a skill belonging to the authenticated employee."""
 
@@ -197,7 +198,7 @@ def update_my_skill(
 def delete_my_skill(
     employee_skill_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Remove a skill belonging to the authenticated employee."""
 

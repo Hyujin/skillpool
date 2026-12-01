@@ -12,7 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from pydantic import ValidationError
 
-from app.modules.auth.router import get_current_employee, get_db
+from app.core.authorization import Permission
+from app.modules.auth.router import get_db, require_permission
 from app.shared.models import Certification, Employee
 from app.shared.schemas import (
     CertificationCreate,
@@ -33,7 +34,7 @@ router = APIRouter(
 @router.get("/me", response_model=list[CertificationResponse])
 def get_my_certifications(
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Retrieve certifications belonging to the authenticated employee."""
     return db.scalars(
@@ -53,7 +54,7 @@ def get_my_certifications(
 def add_my_certification(
     data: CertificationCreate,
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Add a certification to the authenticated employee's profile."""
 
@@ -79,7 +80,7 @@ def update_my_certification(
     data: CertificationUpdate,
     certification_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Update a certification owned by the authenticated employee."""
 
@@ -149,7 +150,7 @@ def update_my_certification(
 def delete_my_certification(
     certification_id: int = Path(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.QUALIFICATIONS_MANAGE)),
 ):
     """Delete a certification owned by the authenticated employee."""
 

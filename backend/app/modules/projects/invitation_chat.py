@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
+from app.core.authorization import Permission, has_permission
 from app.modules.projects.invitations import InvitationStatus
 from app.shared.models import Employee
 
@@ -72,7 +73,8 @@ def thread_invitation(db: Session, actor: Employee, invitation_id: int, *, lock:
         )
     """
     row = execute_chat(db, sql + (" FOR UPDATE OF i" if lock else ""), {
-        "id": invitation_id, "actor": actor.id, "can_manage": actor.role.lower() == "manager",
+        "id": invitation_id, "actor": actor.id,
+        "can_manage": has_permission(actor.role, Permission.INVITATION_MANAGE, active=actor.is_active),
     }).one_or_none()
     if row is None:
         raise HTTPException(404, "Invitation not found.")

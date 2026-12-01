@@ -31,7 +31,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from pathlib import Path
 
-from app.modules.auth.router import get_current_employee, get_db
+from app.core.authorization import Permission
+from app.modules.auth.router import get_db, require_permission
 from app.shared.models import Employee, EmployeeFile
 
 router = APIRouter(prefix="/employees/me/files", tags=["Files"])
@@ -93,7 +94,7 @@ def upload_file(
     kind: str = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    employee: Employee = Depends(get_current_employee),
+    employee: Employee = Depends(require_permission(Permission.FILES_MANAGE)),
 ):
     if kind not in KINDS:
         raise HTTPException(400, "Invalid file kind.")
@@ -174,7 +175,7 @@ def upload_file(
 @router.get("", response_model=list[EmployeeFileOut])
 def list_files(
     db: Session = Depends(get_db),
-    employee: Employee = Depends(get_current_employee),
+    employee: Employee = Depends(require_permission(Permission.FILES_MANAGE)),
 ):
     return db.scalars(
         select(EmployeeFile)
@@ -199,7 +200,7 @@ def _get_owned_file(db: Session, file_id: int, employee: Employee) -> EmployeeFi
 def download_file(
     file_id: int = PathParam(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    employee: Employee = Depends(get_current_employee),
+    employee: Employee = Depends(require_permission(Permission.FILES_MANAGE)),
 ):
     record = _get_owned_file(db, file_id, employee)
     path = UPLOAD_DIR / record.storage_key
@@ -214,7 +215,7 @@ def download_file(
 def delete_file(
     file_id: int = PathParam(ge=1, le=2147483647),
     db: Session = Depends(get_db),
-    employee: Employee = Depends(get_current_employee),
+    employee: Employee = Depends(require_permission(Permission.FILES_MANAGE)),
 ):
     record = _get_owned_file(db, file_id, employee)
     path = UPLOAD_DIR / record.storage_key

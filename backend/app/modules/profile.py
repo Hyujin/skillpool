@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.auth.router import INACTIVE_ACCOUNT, get_current_employee, get_db
+from app.core.authorization import Permission
+from app.modules.auth.router import INACTIVE_ACCOUNT, require_permission, get_db
 from app.shared.models import Employee
 
 router = APIRouter(prefix="/employees/me/profile", tags=["Employee profile"])
@@ -89,7 +90,7 @@ def read_profile(db: Session, employee_id: int):
 
 @router.get("", response_model=PersonalProfile)
 def get_profile(response: Response, db: Session = Depends(get_db),
-                employee: Employee = Depends(get_current_employee)):
+                employee: Employee = Depends(require_permission(Permission.PROFILE_READ))):
     response.headers["Cache-Control"] = "no-store"
     require_profile_schema(db)
     return read_profile(db, employee.id)
@@ -97,7 +98,7 @@ def get_profile(response: Response, db: Session = Depends(get_db),
 
 @router.patch("", response_model=PersonalProfile)
 def update_profile(payload: ProfilePatch, response: Response, db: Session = Depends(get_db),
-                   employee: Employee = Depends(get_current_employee)):
+                   employee: Employee = Depends(require_permission(Permission.PROFILE_WRITE))):
     response.headers["Cache-Control"] = "no-store"
     require_profile_schema(db)
     active = db.scalar(text("SELECT is_active FROM employees WHERE id=:id FOR UPDATE"), {"id": employee.id})

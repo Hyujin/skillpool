@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 # [START] AUTH-IMPORTS-001: Modular authentication dependencies
 
 from app.core.database import SessionLocal
+from app.core.authorization import Permission, enforce_permission
 from app.core.security import create_access_token, decode_access_token
 
 # Existing models and schemas remain in backend/ for now.
@@ -129,19 +130,21 @@ def get_current_employee(
 # [END] AUTH-005
 
 
+def require_permission(permission: Permission, *, detail: str = "Permission denied"):
+    def dependency(employee: Employee = Depends(get_current_employee)) -> Employee:
+        enforce_permission(employee, permission, detail=detail)
+        return employee
+
+    return dependency
+
+
 # [START] AUTH-006: Protected employee profile endpoint
 @router.get("/me", response_model=EmployeeResponse)
 def get_my_profile(
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_permission(Permission.IDENTITY_READ)),
 ):
     """Return the currently authenticated employee's profile."""
     return current_employee
-
-
-def require_administrator(employee: Employee = Depends(get_current_employee)) -> Employee:
-    if employee.role.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Administrator access required")
-    return employee
 
 
 @router.post("/activate", status_code=204)

@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 from sqlalchemy.orm import Session
 
-from app.modules.auth.router import get_current_employee, get_db
+from app.core.authorization import Permission, enforce_permission, has_permission, privileged_roles_for
+from app.modules.auth.router import get_db, require_permission
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignments import rows
 from app.shared.models import Employee
@@ -23,6 +24,10 @@ Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 Identifier = Annotated[int, Field(gt=0, le=2147483647)]
 LOCKED = "FINALIZED_LOCKED"
+evaluation_participant = require_permission(Permission.EVALUATION_PARTICIPATE)
+REVIEWER_ROLES = list(privileged_roles_for(Permission.PERFORMANCE_REVIEW))
+ASSIGNMENT_REVIEWER_ROLES = [role for role in REVIEWER_ROLES
+                            if role in privileged_roles_for(Permission.PERFORMANCE_TRACK_MANAGE)]
 
 
 class Input(BaseModel):
@@ -252,7 +257,7 @@ def discussion_satisfied(record):
     return bool(record.discussion and (record.discussion["kind"] == "exception" or record.discussion["completed"]))
 
 
-def require_cycle_schema(db: Session = Depends(get_db), _: Employee = Depends(get_current_employee)):
+def require_cycle_schema(db: Session = Depends(get_db), _: Employee = Depends(evaluation_participant)):
     if not select_one(db, """
         SELECT 1 WHERE to_regclass('public.ppr_review_cycles') IS NOT NULL
           AND to_regclass('public.ppr_review_cycle_events') IS NOT NULL
@@ -321,8 +326,12 @@ def select_one(db, sql, **params):
 
 
 def require_admin(actor):
-    if actor.role.lower() != "admin":
-        fail(403, "Performance administration requires an administrator.")
+    enforce_permission(actor, Permission.PERFORMANCE_ADMINISTER,
+                       detail="Performance administration requires an administrator.")
+
+
+def performance_admin(actor):
+    return has_permission(actor.role, Permission.PERFORMANCE_ADMINISTER, active=actor.is_active)
 
 
 def require_independent_reviewer_change(db, actor_id, subject_id, project_id=None, reviewer_id=None):
@@ -333,19 +342,19 @@ def require_independent_reviewer_change(db, actor_id, subject_id, project_id=Non
 
 
 def manager_account(actor):
-    return actor.role.lower() == "manager"
+    return has_permission(actor.role, Permission.PERFORMANCE_TRACK_MANAGE, active=actor.is_active)
 
 
 def reviewer_account(actor):
-    return actor.role.lower() in ("manager", "admin")
+    return has_permission(actor.role, Permission.PERFORMANCE_REVIEW, active=actor.is_active)
 
 
 def reviewer(db, employee_id, subject_id, authority=None):
     if employee_id == subject_id:
         fail(422, "The reviewer must be different from the assessment author.")
     result = select_one(db, """
-        SELECT id FROM employees WHERE id=:id AND is_active AND (lower(role)='manager' OR (NOT :owner AND lower(role)='admin'))
-    """, id=employee_id, owner=authority == "project_manager")
+        SELECT id FROM employees WHERE id=:id AND is_active AND lower(role)=ANY(CAST(:reviewer_roles AS text[]))
+    """, id=employee_id, reviewer_roles=ASSIGNMENT_REVIEWER_ROLES if authority == "project_manager" else REVIEWER_ROLES)
     if result is None:
         fail(409, "An active and authorized reviewer must be designated before continuing.")
     return result.id
@@ -372,7 +381,8 @@ QUARTER_ASSIGNMENTS = """
 SELECT x.id,x.start_date,COALESCE(x.effective_end_date,x.end_date) AS end_date,
        p.id AS project_id,p.name,p.created_by
 FROM employee_projects x JOIN projects p ON p.id=x.project_id
-JOIN employees owner ON owner.id=p.created_by AND owner.is_active AND lower(owner.role)='manager'
+JOIN employees owner ON owner.id=p.created_by AND owner.is_active
+    AND lower(owner.role)=ANY(CAST(:reviewer_roles AS text[]))
 WHERE x.employee_id=:actor AND p.source='manager'
   AND """ + QUARTER_ASSIGNMENT_INTERVAL
 
@@ -398,7 +408,7 @@ WHERE e.id=:id
 
 
 def get_record(db, evaluation_id, actor, *, lock=False, administer=False):
-    admin_access = administer and actor.role.lower() == "admin"
+    admin_access = administer and performance_admin(actor)
     row = select_one(db, EVALUATION + """
         AND e.status<>'DISCARDED'
         AND (:admin OR e.subject_id=:actor OR (e.reviewer_id=:actor AND e.status<>'DRAFT' AND (:manager OR (:can_review AND NOT (e.track='employee' AND e.assignment_id IS NOT NULL)))))
@@ -417,14 +427,15 @@ def audit(db, record_id, actor_id, action, before, after, details):
 
 
 @router.get("/options", dependencies=[Depends(require_cycle_schema)])
-def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def options(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     today = today_in_manila()
     individual_tracks = ["employee", "manager"] if manager_account(actor) else ["employee"]
     projects = rows(db, PROJECTS, actor=actor.id).all() if manager_account(actor) else []
     employment = employment_record(db, actor.id)
     reviewer_roles = {row.id: row.role for row in rows(db, """
-        SELECT id,lower(role) AS role FROM employees WHERE is_active AND lower(role) IN ('manager','admin') AND id<>:actor
-    """, actor=actor.id)}
+        SELECT id,lower(role) AS role FROM employees
+        WHERE is_active AND lower(role)=ANY(CAST(:reviewer_roles AS text[])) AND id<>:actor
+    """, actor=actor.id, reviewer_roles=REVIEWER_ROLES)}
     reviewer_ids = reviewer_roles.keys()
     eligible_tracks = [track for track in individual_tracks
                        if employment and individual_authority(employment, track)[0] in reviewer_ids]
@@ -465,7 +476,8 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current
                              and p.reviewer_id in reviewer_ids
                              and all(("project", p.id, alias) not in existing for alias in equivalents)]
         quarterly_assignments = [
-            {"id": a.id, "name": a.name} for a in rows(db, QUARTER_ASSIGNMENTS, actor=actor.id, start=start, end=today)
+            {"id": a.id, "name": a.name} for a in rows(
+                db, QUARTER_ASSIGNMENTS, actor=actor.id, start=start, end=today, reviewer_roles=ASSIGNMENT_REVIEWER_ROLES)
             if ("employee", a.project_id, f"{key}-assignment-{a.id}") not in existing
         ]
         if available_tracks or eligible_projects or quarterly_assignments:
@@ -483,18 +495,18 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current
         "assignments": [{"id": row.id, "name": row.name}
                         for row in rows(db, ASSIGNMENTS, actor=actor.id, today=today)
                         if f"project-{row.project_id}" in open_keys and
-                        reviewer_roles.get(row.created_by) == "manager" and
+                        reviewer_roles.get(row.created_by) in ASSIGNMENT_REVIEWER_ROLES and
                         ("employee", row.project_id, f"assignment-{row.id}") not in existing],
         "periods": periods, "quarterly_assignments": quarterly_assignments,
         "employment_warning": ("No employment record is linked to your account." if employment is None else
                                "Your employment record is missing a hire date." if employment.hire_date is None else
                                "No active reviewer is linked to your individual reviews." if not eligible_tracks else None),
-        "admin": actor.role.lower() == "admin",
+        "admin": performance_admin(actor),
     }
 
 
 @router.get("")
-def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     return [dict(row) for row in rows(db, """
         SELECT e.id,track,subject_name,project_name,period_key,period_start,period_end,status,final_score,supersedes_id,
                e.version, subject_id=:actor AS mine, last_submission.details->>'late'='true' AS late,
@@ -512,7 +524,7 @@ def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(ge
 
 
 @router.get("/{evaluation_id:int}")
-def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     record = get_record(db, evaluation_id, actor)
     end = annual_end(record)
     today = today_in_manila()
@@ -596,7 +608,8 @@ def resolve_context(db, actor, payload):
                 assignment.id, f"assignment-{assignment.id}", assignment.start_date, assignment.end_date)
     if fiscal and track == "employee" and payload.assignment_id and not payload.project_id:
         assignment = select_one(db, QUARTER_ASSIGNMENTS + " AND x.id=:assignment", actor=actor.id,
-                                start=start, end=min(end, today), assignment=payload.assignment_id)
+                                start=start, end=min(end, today), assignment=payload.assignment_id,
+                                reviewer_roles=ASSIGNMENT_REVIEWER_ROLES)
         if not assignment:
             fail(404, "Eligible assignment not found.")
         return (assignment.created_by, "project_manager", assignment.project_id, assignment.name,
@@ -618,7 +631,7 @@ def resolve_context(db, actor, payload):
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_cycle_schema)])
-def create(payload: Start, db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def create(payload: Start, db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_authority_schema(db)
     assigned, authority, project_id, project_name, assignment_id, key, start, end = resolve_context(db, actor, payload)
     reviewer_id = reviewer(db, assigned, actor.id, authority)
@@ -757,7 +770,7 @@ def discard_draft(db, evaluation_id, actor_id, version):
 
 @router.post("/{evaluation_id:int}/actions")
 def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db),
-               actor: Employee = Depends(get_current_employee)):
+               actor: Employee = Depends(evaluation_participant)):
     action = payload.action
     if action == "discard":
         return discard_draft(db, evaluation_id, actor.id, payload.version)
@@ -882,7 +895,7 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
 
 
 @router.get("/administration/cycles")
-def list_cycles(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def list_cycles(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     require_cycle_schema(db, actor)
     return [dict(row) for row in rows(db, """
@@ -896,7 +909,7 @@ def list_cycles(db: Session = Depends(get_db), actor: Employee = Depends(get_cur
 
 @router.put("/administration/cycles", status_code=204)
 def change_cycle(payload: CycleChange, db: Session = Depends(get_db),
-                 actor: Employee = Depends(get_current_employee)):
+                 actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     require_cycle_schema(db, actor)
     reason = payload.reason.strip()
@@ -944,7 +957,7 @@ class FiscalDeadlineException(Input):
 
 @router.post("/administration/evaluations/{evaluation_id}/fiscal-deadline-exception", status_code=204)
 def extend_fiscal_deadline(evaluation_id: Identifier, payload: FiscalDeadlineException,
-                           db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+                           db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     record = get_record(db, evaluation_id, actor, lock=True, administer=True)
     if record.subject_id == actor.id:
@@ -965,7 +978,7 @@ def extend_fiscal_deadline(evaluation_id: Identifier, payload: FiscalDeadlineExc
 
 @router.post("/administration/evaluations/{evaluation_id}/early-annual-approval", status_code=204)
 def approve_early_annual(evaluation_id: Identifier, payload: EarlyReviewException, db: Session = Depends(get_db),
-                         actor: Employee = Depends(get_current_employee)):
+                         actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     record = get_record(db, evaluation_id, actor, lock=True, administer=True)
     end = annual_end(record)
@@ -992,7 +1005,7 @@ def designation_history(
         scope: Literal["individuals", "projects"], target_id: Identifier,
         before_id: Annotated[int | None, Query(gt=0, le=9223372036854775807)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
-        db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+        db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     require_designation_history_schema(db)
     target_column = "subject_id" if scope == "individuals" else "project_id"
@@ -1008,7 +1021,7 @@ def designation_history(
 
 @router.put("/administration/projects/{project_id}/reviewer", status_code=204)
 def designate(project_id: Identifier, payload: Designation, db: Session = Depends(get_db),
-              actor: Employee = Depends(get_current_employee)):
+              actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     if payload.reviewer_id == actor.id:
         fail(403, "Administrators cannot designate themselves as reviewer.")
@@ -1030,7 +1043,7 @@ def designate(project_id: Identifier, payload: Designation, db: Session = Depend
 
 @router.put("/administration/individuals/{subject_id}/reviewer", status_code=204)
 def designate_individual(subject_id: Identifier, payload: Designation, db: Session = Depends(get_db),
-                         actor: Employee = Depends(get_current_employee)):
+                         actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     if payload.reviewer_id == actor.id:
         fail(403, "Administrators cannot designate themselves as reviewer.")
@@ -1051,7 +1064,7 @@ def designate_individual(subject_id: Identifier, payload: Designation, db: Sessi
 
 @router.post("/administration/templates/{track}", status_code=201)
 def publish_template(track: Track, payload: Template, db: Session = Depends(get_db),
-                     actor: Employee = Depends(get_current_employee)):
+                     actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     rows(db, "SELECT pg_advisory_xact_lock(hashtext(:key))", key=f"ppr_template_{track}")
     row = select_one(db, """
@@ -1064,7 +1077,7 @@ def publish_template(track: Track, payload: Template, db: Session = Depends(get_
 
 
 @router.get("/administration/templates/{track}")
-def current_template(track: Track, db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+def current_template(track: Track, db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     return dict(select_one(db, """
         SELECT version,criteria FROM ppr_templates WHERE track=:track ORDER BY version DESC LIMIT 1
@@ -1073,7 +1086,7 @@ def current_template(track: Track, db: Session = Depends(get_db), actor: Employe
 
 @router.get("/administration/evaluations/{evaluation_id}/metadata")
 def reassignment_metadata(evaluation_id: int, db: Session = Depends(get_db),
-                          actor: Employee = Depends(get_current_employee)):
+                          actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     record = select_one(db, """
         SELECT version,status FROM ppr_evaluations WHERE id=:id AND status NOT IN ('FINALIZED_LOCKED','DISCARDED')
@@ -1085,7 +1098,7 @@ def reassignment_metadata(evaluation_id: int, db: Session = Depends(get_db),
 
 @router.post("/administration/evaluations/{evaluation_id}/correct-reviewer-authority")
 def correct_reviewer_authority(evaluation_id: Identifier, payload: AuthorityCorrection,
-                               db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+                               db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_admin(actor)
     require_authority_schema(db)
     record = get_record(db, evaluation_id, actor, lock=True, administer=True)
@@ -1108,11 +1121,13 @@ def correct_reviewer_authority(evaluation_id: Identifier, payload: AuthorityCorr
     evidence = select_one(db, """
         SELECT h.employee_id FROM employee_employment h
         JOIN employees r ON r.id=h.reporting_manager_id
-        WHERE h.employee_id=:subject AND r.id=:reviewer AND r.is_active AND lower(r.role) IN ('manager','admin')
+        WHERE h.employee_id=:subject AND r.id=:reviewer AND r.is_active
+          AND lower(r.role)=ANY(CAST(:reviewer_roles AS text[]))
         AND h.updated_at<=:created_at
         AND NOT EXISTS (SELECT FROM ppr_individual_reviewers WHERE subject_id=h.employee_id)
         FOR SHARE OF h,r
-    """, subject=record.subject_id, reviewer=record.reviewer_id, created_at=record.created_at)
+    """, subject=record.subject_id, reviewer=record.reviewer_id, created_at=record.created_at,
+        reviewer_roles=REVIEWER_ROLES)
     provenance = select_one(db, """
         SELECT count(*) FILTER (WHERE action='created')=1
            AND count(*) FILTER (WHERE action='created' AND actor_id=:subject AND from_status IS NULL AND to_status='DRAFT'
