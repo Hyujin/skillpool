@@ -1,13 +1,13 @@
 """Confidential performance evaluations and their review transitions."""
 
 from calendar import monthrange
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from json import dumps
 from re import fullmatch
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 from sqlalchemy.orm import Session
 
@@ -93,6 +93,7 @@ class Start(Input):
     project_id: Identifier | None = None
     assignment_id: Identifier | None = None
     post_project: bool = False
+    calendar: Literal["fiscal", "legacy"] = "legacy"
 
 
 class Action(Input):
@@ -142,6 +143,115 @@ def cycle_start(year, quarter):
     return date(year, (quarter - 1) * 3 + 1, 1)
 
 
+def equivalent_review_keys(key):
+    match = fullmatch(r"(FY)?([0-9]{4})-Q([1-4])", key)
+    if match:
+        fiscal, year, quarter = match[1], match[2], int(match[3])
+        if fiscal and quarter in (1, 2):
+            return [f"{year}-Q{quarter + 1}", key]
+        if not fiscal and quarter in (2, 3):
+            return [key, f"FY{year}-Q{quarter - 1}"]
+    return [key]
+
+
+def fiscal_governs_legacy_period(year, quarter, today):
+    return quarter in (2, 3) and cycle_start(year, quarter) <= today <= period(year, quarter)[1]
+
+
+def fiscal_quarter(year, quarter):
+    """Fiscal years are named by their April start year."""
+    month = (quarter * 3) % 12 + 1
+    year += quarter == 4
+    last_month = month + 2
+    return date(year, month, 1), date(year, last_month, monthrange(year, last_month)[1])
+
+
+def current_fiscal_quarter(today):
+    return today.year - (today.month < 4), ((today.month - 4) % 12) // 3 + 1
+
+
+def fiscal_schedule(year, quarter):
+    start, end = fiscal_quarter(year, quarter)
+    deadline = end - timedelta(days=30)
+    return {
+        "self_evaluation": (start, deadline),
+        "discussion": (deadline + timedelta(days=1), deadline + timedelta(days=14)),
+        "counterremarks": (deadline + timedelta(days=15), deadline + timedelta(days=28)),
+        "closure": (end - timedelta(days=1), end),
+    }
+
+
+FISCAL_ACTIONS = {
+    "save": ("self_evaluation",), "submit": ("self_evaluation",),
+    "begin_review": ("discussion",), "discussion": ("discussion",),
+    "return": ("discussion",), "review": ("discussion", "counterremarks"),
+    "respond": ("counterremarks",), "finalize": ("counterremarks",),
+    "amend": (), "reassign": ("discussion", "counterremarks"),
+}
+
+
+def fiscal_dates(record):
+    key = fullmatch(r"FY([0-9]{4})-Q([1-4])(?:-assignment-[1-9][0-9]*)?", record.period_key)
+    return fiscal_schedule(int(key[1]), int(key[2])) if key else None
+
+
+def effective_fiscal_dates(db, record):
+    schedule = fiscal_dates(record)
+    if schedule is None:
+        return None
+    for event in rows(db, """
+        SELECT DISTINCT ON (details->>'phase') details->>'phase' AS phase, details->>'until' AS until
+        FROM ppr_audit_events WHERE evaluation_id=:id AND action='fiscal_deadline_exception'
+        ORDER BY details->>'phase', id DESC
+    """, id=record.id):
+        starts, _ = schedule[event.phase]
+        schedule[event.phase] = (starts, date.fromisoformat(event.until))
+    return schedule
+
+
+def fiscal_action_allowed(schedule, action, today, late=False):
+    if schedule is not None:
+        start, _ = schedule["self_evaluation"]
+        _, close = schedule["closure"]
+        if start <= today <= close and (
+            action in {"save", "submit"} or
+            (late and action in {"begin_review", "discussion", "return", "review", "respond", "finalize"})
+        ):
+            return True
+    return schedule is None or any(
+        schedule[phase][0] <= today <= schedule[phase][1] for phase in FISCAL_ACTIONS[action]
+    )
+
+
+def fiscal_overdue(schedule, record_status, today, late=False):
+    if schedule is None or record_status == LOCKED:
+        return False
+    phase = {"DRAFT": "self_evaluation", "SUBMITTED": "discussion"}.get(record_status, "counterremarks")
+    deadline = schedule[phase][1]
+    if late and record_status != "DRAFT":
+        deadline = max(deadline, schedule["closure"][1])
+    return today > deadline
+
+
+def submission_from_event(event):
+    if event is None or "original_deadline" not in event["details"]:
+        return None
+    return {"late": event["details"]["late"], "original_deadline": event["details"]["original_deadline"],
+            "submitted_at": event["occurred_at"]}
+
+
+def late_submission(db, evaluation_id):
+    event = select_one(db, """
+        SELECT details->>'late' AS late FROM ppr_audit_events
+        WHERE evaluation_id=:id AND action='submit' ORDER BY id DESC LIMIT 1
+    """, id=evaluation_id)
+    return bool(event and event.late == "true")
+
+
+def discussion_satisfied(record):
+    return bool(record.discussion and (record.discussion["kind"] == "exception" or record.discussion["completed"]))
+
+
 def require_cycle_schema(db: Session = Depends(get_db), _: Employee = Depends(get_current_employee)):
     if not select_one(db, """
         SELECT 1 WHERE to_regclass('public.ppr_review_cycles') IS NOT NULL
@@ -187,7 +297,7 @@ def overlaps(employment, start, end):
 
 
 def annual_end(record):
-    if record.period_key.endswith("-Q4"):
+    if fullmatch(r"[0-9]{4}-Q4", record.period_key):
         return date(int(record.period_key[:4]), 12, 31)
     return None
 
@@ -215,16 +325,27 @@ def require_admin(actor):
         fail(403, "Performance administration requires an administrator.")
 
 
+def require_independent_reviewer_change(db, actor_id, subject_id, project_id=None, reviewer_id=None):
+    if actor_id in (subject_id, reviewer_id) or (project_id is not None and select_one(db, """
+        SELECT 1 FROM projects WHERE id=:project AND created_by=:actor FOR SHARE
+    """, project=project_id, actor=actor_id)):
+        fail(403, "A different administrator must handle this reviewer change.")
+
+
 def manager_account(actor):
+    return actor.role.lower() == "manager"
+
+
+def reviewer_account(actor):
     return actor.role.lower() in ("manager", "admin")
 
 
-def reviewer(db, employee_id, subject_id):
+def reviewer(db, employee_id, subject_id, authority=None):
     if employee_id == subject_id:
         fail(422, "The reviewer must be different from the assessment author.")
     result = select_one(db, """
-        SELECT id FROM employees WHERE id=:id AND is_active AND lower(role) IN ('manager','admin')
-    """, id=employee_id)
+        SELECT id FROM employees WHERE id=:id AND is_active AND (lower(role)='manager' OR (NOT :owner AND lower(role)='admin'))
+    """, id=employee_id, owner=authority == "project_manager")
     if result is None:
         fail(409, "An active and authorized reviewer must be designated before continuing.")
     return result.id
@@ -240,6 +361,27 @@ WHERE x.employee_id=:actor AND p.source='manager' AND x.start_date IS NOT NULL
     OR (p.status='COMPLETED' AND x.assignment_status='ACTIVE' AND x.source_invitation_id IS NOT NULL
         AND x.end_date BETWEEN x.start_date AND :today))
 """
+
+QUARTER_ASSIGNMENT_INTERVAL = """(x.assignment_status='ACTIVE' OR (x.assignment_status='COMPLETED' AND x.effective_end_date IS NOT NULL))
+  AND x.start_date <= :end AND COALESCE(x.effective_end_date,x.end_date) >= :start
+  AND x.start_date <= COALESCE(x.effective_end_date,x.end_date)
+"""
+
+
+QUARTER_ASSIGNMENTS = """
+SELECT x.id,x.start_date,COALESCE(x.effective_end_date,x.end_date) AS end_date,
+       p.id AS project_id,p.name,p.created_by
+FROM employee_projects x JOIN projects p ON p.id=x.project_id
+JOIN employees owner ON owner.id=p.created_by AND owner.is_active AND lower(owner.role)='manager'
+WHERE x.employee_id=:actor AND p.source='manager'
+  AND """ + QUARTER_ASSIGNMENT_INTERVAL
+
+def staffed_project_ids(db, actor_id, start, end):
+    return {row.project_id for row in rows(db, """
+        SELECT DISTINCT x.project_id FROM employee_projects x JOIN projects p ON p.id=x.project_id
+        WHERE p.created_by=:actor AND p.source='manager' AND
+    """ + QUARTER_ASSIGNMENT_INTERVAL, actor=actor_id, start=start, end=end)}
+
 
 PROJECTS = """
 SELECT p.id,p.name,p.start_date,p.end_date,p.status,p.created_by,g.reviewer_id
@@ -258,9 +400,9 @@ WHERE e.id=:id
 def get_record(db, evaluation_id, actor, *, lock=False, administer=False):
     admin_access = administer and actor.role.lower() == "admin"
     row = select_one(db, EVALUATION + """
-        AND (:admin OR e.subject_id=:actor OR (:manager AND e.reviewer_id=:actor AND e.status<>'DRAFT'))
+        AND (:admin OR e.subject_id=:actor OR (e.reviewer_id=:actor AND e.status<>'DRAFT' AND (:manager OR (:can_review AND NOT (e.track='employee' AND e.assignment_id IS NOT NULL)))))
     """ + (" FOR UPDATE OF e" if lock else ""),
-        id=evaluation_id, actor=actor.id, admin=admin_access, manager=manager_account(actor))
+        id=evaluation_id, actor=actor.id, admin=admin_access, manager=manager_account(actor), can_review=reviewer_account(actor))
     if row is None:
         fail(404, "Evaluation not found.")
     return row
@@ -276,37 +418,62 @@ def audit(db, record_id, actor_id, action, before, after, details):
 @router.get("/options", dependencies=[Depends(require_cycle_schema)])
 def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
     today = today_in_manila()
-    employee_account = actor.role.lower() == "employee"
+    individual_tracks = ["employee", "manager"] if manager_account(actor) else ["employee"]
     projects = rows(db, PROJECTS, actor=actor.id).all() if manager_account(actor) else []
     employment = employment_record(db, actor.id)
-    reviewer_ids = {row.id for row in rows(db, """
-        SELECT id FROM employees WHERE is_active AND lower(role) IN ('manager','admin') AND id<>:actor
+    reviewer_roles = {row.id: row.role for row in rows(db, """
+        SELECT id,lower(role) AS role FROM employees WHERE is_active AND lower(role) IN ('manager','admin') AND id<>:actor
     """, actor=actor.id)}
-    individual_track = "employee" if employee_account else "manager"
-    individual_reviewer = employment is not None and individual_authority(employment, individual_track)[0] in reviewer_ids
+    reviewer_ids = reviewer_roles.keys()
+    eligible_tracks = [track for track in individual_tracks
+                       if employment and individual_authority(employment, track)[0] in reviewer_ids]
     existing = {(row.track, row.project_id, row.period_key) for row in rows(db, """
         SELECT track,project_id,period_key FROM ppr_evaluations WHERE subject_id=:actor
-        OR (track='project' AND project_id IN (SELECT id FROM projects WHERE created_by=:actor AND source='manager'))
-    """, actor=actor.id)}
+        OR (:manager AND track='project' AND project_id IN (SELECT id FROM projects WHERE created_by=:actor AND source='manager'))
+    """, actor=actor.id, manager=manager_account(actor))}
     open_keys = {row.cycle_key for row in rows(db, "SELECT cycle_key FROM ppr_review_cycles WHERE is_open")}
     periods = []
     for key in sorted(open_keys, reverse=True):
         if "-Q" not in key:
             continue
         year, quarter = int(key[:4]), int(key[-1])
-        if cycle_start(year, quarter) > today:
+        if cycle_start(year, quarter) > today or fiscal_governs_legacy_period(year, quarter, today):
             continue
         start, end = period(year, quarter)
-        eligible = individual_reviewer and overlaps(employment, start, end) and (individual_track, None, key) not in existing
+        equivalents = equivalent_review_keys(key)
+        available_tracks = [track for track in eligible_tracks if overlaps(employment, start, end)
+                            and all((track, None, alias) not in existing for alias in equivalents)]
         eligible_projects = [p.id for p in projects if p.start_date and p.start_date <= min(end, today)
                              and (p.end_date is None or p.end_date >= max(start, p.start_date))
                              and p.reviewer_id in reviewer_ids
-                             and ("project", p.id, key) not in existing]
-        if eligible or eligible_projects:
+                             and all(("project", p.id, alias) not in existing for alias in equivalents)]
+        if available_tracks or eligible_projects:
             periods.append({"key": key, "year": year, "quarter": quarter,
-                            "individual": eligible, "project_ids": eligible_projects})
+                            "individual": bool(available_tracks), "individual_tracks": available_tracks, "project_ids": eligible_projects})
+    year, quarter = current_fiscal_quarter(today)
+    start, end = fiscal_quarter(year, quarter)
+    key = f"FY{year}-Q{quarter}"
+    quarterly_assignments = []
+    if today <= end:
+        equivalents = equivalent_review_keys(key)
+        available_tracks = [track for track in eligible_tracks if overlaps(employment, start, end)
+                            and all((track, None, alias) not in existing for alias in equivalents)]
+        staffed = staffed_project_ids(db, actor.id, start, today) if projects else set()
+        eligible_projects = [p.id for p in projects if p.id in staffed and p.start_date and p.start_date <= today
+                             and (p.end_date is None or p.end_date >= max(start, p.start_date))
+                             and p.reviewer_id in reviewer_ids
+                             and all(("project", p.id, alias) not in existing for alias in equivalents)]
+        quarterly_assignments = [
+            {"id": a.id, "name": a.name} for a in rows(db, QUARTER_ASSIGNMENTS, actor=actor.id, start=start, end=today)
+            if ("employee", a.project_id, f"{key}-assignment-{a.id}") not in existing
+        ]
+        if available_tracks or eligible_projects or quarterly_assignments:
+            periods.insert(0, {"key": key, "calendar": "fiscal", "year": year, "quarter": quarter,
+                               "individual": bool(available_tracks), "individual_tracks": available_tracks,
+                               "project_ids": eligible_projects, "closes_on": end,
+                               "submission_deadline": fiscal_schedule(year, quarter)["self_evaluation"][1]})
     return {
-        "today": today, "tracks": ["manager", "project"] if manager_account(actor) else ["employee"] if employee_account else [],
+        "today": today, "tracks": [*individual_tracks, "project"] if manager_account(actor) else individual_tracks,
         "projects": [{"id": p.id, "name": p.name, "post_project": p.status == "COMPLETED"
                      and p.start_date is not None and p.end_date is not None and p.start_date <= p.end_date <= today
                      and p.reviewer_id in reviewer_ids
@@ -315,12 +482,12 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current
         "assignments": [{"id": row.id, "name": row.name}
                         for row in rows(db, ASSIGNMENTS, actor=actor.id, today=today)
                         if f"project-{row.project_id}" in open_keys and
-                        row.created_by in reviewer_ids and
-                        ("employee", row.project_id, f"assignment-{row.id}") not in existing] if employee_account else [],
-        "periods": periods,
+                        reviewer_roles.get(row.created_by) == "manager" and
+                        ("employee", row.project_id, f"assignment-{row.id}") not in existing],
+        "periods": periods, "quarterly_assignments": quarterly_assignments,
         "employment_warning": ("No employment record is linked to your account." if employment is None else
                                "Your employment record is missing a hire date." if employment.hire_date is None else
-                               "No active reviewer is linked to your individual reviews." if not individual_reviewer else None),
+                               "No active reviewer is linked to your individual reviews." if not eligible_tracks else None),
         "admin": actor.role.lower() == "admin",
     }
 
@@ -328,41 +495,66 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current
 @router.get("")
 def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
     return [dict(row) for row in rows(db, """
-        SELECT id,track,subject_name,project_name,period_key,period_start,period_end,status,final_score,supersedes_id,
-               subject_id=:actor AS mine
-        FROM ppr_evaluations WHERE subject_id=:actor OR (:manager AND reviewer_id=:actor AND status<>'DRAFT')
-        ORDER BY id DESC
-    """, actor=actor.id, manager=manager_account(actor))]
+        SELECT e.id,track,subject_name,project_name,period_key,period_start,period_end,status,final_score,supersedes_id,
+               subject_id=:actor AS mine, last_submission.details->>'late'='true' AS late
+        FROM ppr_evaluations e LEFT JOIN LATERAL (
+            SELECT details FROM ppr_audit_events WHERE evaluation_id=e.id AND action='submit'
+            ORDER BY id DESC LIMIT 1
+        ) last_submission ON true
+        WHERE subject_id=:actor OR (reviewer_id=:actor AND status<>'DRAFT'
+          AND (:manager OR (:can_review AND NOT (track='employee' AND assignment_id IS NOT NULL))))
+        ORDER BY e.id DESC
+    """, actor=actor.id, manager=manager_account(actor), can_review=reviewer_account(actor))]
 
 
 @router.get("/{evaluation_id:int}")
 def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
     record = get_record(db, evaluation_id, actor)
     end = annual_end(record)
-    return {**dict(record), "mine": record.subject_id == actor.id, "can_review": record.reviewer_id == actor.id,
+    today = today_in_manila()
+    schedule = effective_fiscal_dates(db, record)
+    original_deadline = fiscal_dates(record)["self_evaluation"][1] if schedule else None
+    events = [dict(row) for row in rows(db, """
+        SELECT actor_id,action,from_status,to_status,occurred_at,details
+        FROM ppr_audit_events WHERE evaluation_id=:id ORDER BY id
+    """, id=evaluation_id)]
+    submission = submission_from_event(next((event for event in reversed(events) if event["action"] == "submit"), None))
+    late = bool(submission and submission["late"])
+    return {**dict(record), "schedule": schedule, "overdue": fiscal_overdue(schedule, record.status, today, late),
+            "submission": submission, "today": today, "submission_deadline": original_deadline,
+            "in_window_actions": [action for action in FISCAL_ACTIONS if fiscal_action_allowed(schedule, action, today, late)] if schedule else None,
+            "mine": record.subject_id == actor.id, "can_review": record.reviewer_id == actor.id,
             "annual_wait_until": end if end and record.status != LOCKED and today_in_manila() <= end
             and not early_exception(db, record.id) else None,
-            "audit": [dict(row) for row in rows(db, """
-                SELECT actor_id,action,from_status,to_status,occurred_at,details
-                FROM ppr_audit_events WHERE evaluation_id=:id ORDER BY id
-            """, id=evaluation_id)]}
+            "audit": events}
 
 
 def resolve_context(db, actor, payload):
     today = today_in_manila()
     track = payload.track
-    if (track == "employee" and actor.role.lower() != "employee") or (track != "employee" and not manager_account(actor)):
+    if track != "employee" and not manager_account(actor):
         fail(403, "This evaluation track is unavailable to your account.")
     if payload.post_project:
         if payload.year or payload.quarter or track == "manager":
             fail(422, "Post-project reviews use the recorded project period.")
     elif not payload.year or not payload.quarter:
         fail(422, "Select a review year and quarter.")
-    if not payload.post_project:
+    if payload.post_project and payload.calendar != "legacy":
+        fail(422, "Post-project reviews use the recorded project period.")
+    fiscal = not payload.post_project and payload.calendar == "fiscal"
+    if fiscal:
+        year, quarter = payload.year, payload.quarter
+        start, end = fiscal_quarter(year, quarter)
+        if not start <= today <= end:
+            fail(409, "The fiscal evaluation cycle is closed or has not started.")
+        key = f"FY{year}-Q{quarter}"
+    elif not payload.post_project:
         start, end = period(payload.year, payload.quarter)
         key = f"{payload.year}-Q{payload.quarter}"
         if cycle_start(payload.year, payload.quarter) > today:
             fail(422, "This review period has not opened.")
+        if fiscal_governs_legacy_period(payload.year, payload.quarter, today):
+            fail(409, "Use the active fiscal cycle for this review period.")
         require_open_cycle(db, key)
     if track == "project":
         if payload.project_id is None or payload.assignment_id is not None:
@@ -382,6 +574,11 @@ def resolve_context(db, actor, payload):
             start, end = max(start, project.start_date), min(end, project.end_date or end)
         if end < start or start > today:
             fail(422, "The project does not overlap this review period.")
+        if fiscal:
+            if project.id not in staffed_project_ids(db, actor.id, start, min(end, today)):
+                fail(422, "An overlapping recorded assignment is required for a fiscal project review.")
+            if payload.quarter == 4:
+                start = max(fiscal_quarter(payload.year, 1)[0], project.start_date)
         return project.reviewer_id, "area_head", project.id, project.name, None, key, start, end
     if payload.post_project:
         if not payload.assignment_id or payload.project_id:
@@ -393,6 +590,14 @@ def resolve_context(db, actor, payload):
         require_open_cycle(db, f"project-{assignment.project_id}")
         return (assignment.created_by, "project_manager", assignment.project_id, assignment.name,
                 assignment.id, f"assignment-{assignment.id}", assignment.start_date, assignment.end_date)
+    if fiscal and track == "employee" and payload.assignment_id and not payload.project_id:
+        assignment = select_one(db, QUARTER_ASSIGNMENTS + " AND x.id=:assignment", actor=actor.id,
+                                start=start, end=min(end, today), assignment=payload.assignment_id)
+        if not assignment:
+            fail(404, "Eligible assignment not found.")
+        return (assignment.created_by, "project_manager", assignment.project_id, assignment.name,
+                assignment.id, f"{key}-assignment-{assignment.id}", max(start, assignment.start_date),
+                min(end, assignment.end_date))
     if payload.project_id or payload.assignment_id:
         fail(422, "Quarterly individual evaluations are separate from projects.")
     employment = employment_record(db, actor.id)
@@ -402,6 +607,8 @@ def resolve_context(db, actor, payload):
         fail(422, "Your employment record is missing a hire date. Contact your administrator.")
     if not overlaps(employment, start, end):
         fail(422, "Recorded employment must overlap this review period.")
+    if fiscal and payload.quarter == 4:
+        start = fiscal_quarter(payload.year, 1)[0]
     reviewer_id, authority = individual_authority(employment, track)
     return reviewer_id, authority, None, None, None, key, start, end
 
@@ -410,7 +617,18 @@ def resolve_context(db, actor, payload):
 def create(payload: Start, db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
     require_authority_schema(db)
     assigned, authority, project_id, project_name, assignment_id, key, start, end = resolve_context(db, actor, payload)
-    reviewer_id = reviewer(db, assigned, actor.id)
+    reviewer_id = reviewer(db, assigned, actor.id, authority)
+    keys = equivalent_review_keys(key)
+    if len(keys) > 1:
+        identity = project_id if payload.track == "project" else actor.id
+        lock_key = f"ppr-period:{payload.track}:{identity}:{keys[0]}"
+        rows(db, "SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))", key=lock_key)
+        if select_one(db, """
+            SELECT 1 FROM ppr_evaluations WHERE track=:track AND supersedes_id IS NULL
+              AND (CASE WHEN track='project' THEN project_id ELSE subject_id END)=:identity
+              AND period_key=ANY(CAST(:keys AS text[]))
+        """, track=payload.track, identity=identity, keys=keys):
+            fail(409, "An evaluation already exists for the equivalent review period.")
     result = select_one(db, """
         INSERT INTO ppr_evaluations(track,subject_id,subject_name,reviewer_id,reviewer_authority,
             project_id,project_name,assignment_id,period_key,period_start,period_end,template_version)
@@ -453,7 +671,7 @@ def assess(db, record, payload):
         end = annual_end(record)
         if end and today_in_manila() <= end and not early_exception(db, record.id):
             fail(409, "Submit after the annual review period ends or request an administrator exception.")
-        if not end and "-Q" in record.period_key and record.period_end >= today_in_manila():
+        if not end and not fiscal_dates(record) and "-Q" in record.period_key and record.period_end >= today_in_manila():
             fail(409, "Submit after the assessment period has ended.")
     return assessment.model_dump(mode="json", exclude_unset=True)
 
@@ -517,14 +735,24 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
     action = payload.action
     if action == "reassign":
         require_admin(actor)
+        if payload.reviewer_id == actor.id:
+            fail(403, "Administrators cannot assign themselves as reviewer.")
     record = get_record(db, evaluation_id, actor, lock=True, administer=action == "reassign")
+    if action == "reassign":
+        require_independent_reviewer_change(db, actor.id, record.subject_id, record.project_id, record.reviewer_id)
     if record.version != payload.version:
         fail(409, "This evaluation changed. Reload before continuing.")
     if action in {"save", "submit", "respond"}:
         if actor.id != record.subject_id:
             fail(403, "Only the assessment author can perform this action.")
-    elif action != "reassign" and (actor.id != record.reviewer_id or not manager_account(actor)):
+    elif action != "reassign" and (actor.id != record.reviewer_id or actor.id == record.subject_id or not reviewer_account(actor)
+                                   or (record.track == "employee" and record.assignment_id is not None and not manager_account(actor))):
         fail(403, "Only the designated reviewer can perform this action.")
+    today = today_in_manila()
+    schedule = effective_fiscal_dates(db, record)
+    late = schedule is not None and late_submission(db, record.id)
+    if not fiscal_action_allowed(schedule, action, today, late):
+        fail(409, "This action is outside the fiscal evaluation window.")
     if action == "amend":
         return amend(db, record, actor, payload)
     if record.status == LOCKED:
@@ -536,8 +764,15 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
         require_state(record, "DRAFT")
         updates["self_assessment"] = assess(db, record, payload)
         if action == "submit":
-            reviewer(db, record.reviewer_id, record.subject_id)
+            reviewer(db, record.reviewer_id, record.subject_id, record.reviewer_authority)
             status = "SUBMITTED"
+            if schedule:
+                original_deadline = fiscal_dates(record)["self_evaluation"][1]
+                event = {"late": today > original_deadline, "original_deadline": original_deadline.isoformat()}
+                if event["late"] and record.discussion:
+                    updates["discussion"] = None
+                    if record.discussion["kind"] == "exception":
+                        event["previous_waiver_reason"] = record.discussion["notes"]
     elif action == "begin_review":
         require_state(record, "SUBMITTED")
         status = "UNDER_REVIEW"
@@ -549,13 +784,22 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
         status, updates["review"] = review_terms(record, payload.review)
         updates["response"] = None
     elif action == "respond":
-        require_state(record, "ADJUSTMENT_PENDING_RESPONSE")
+        if late and record.track != "manager":
+            require_state(record, "ADJUSTMENT_PENDING_RESPONSE", "FINAL_REVIEW")
+            if record.response:
+                fail(409, "Counterremarks have already been recorded for this assessment.")
+            if not discussion_satisfied(record):
+                fail(409, "Record a completed discussion or waiver before counterremarks.")
+        else:
+            require_state(record, "ADJUSTMENT_PENDING_RESPONSE")
         status, updates["response"] = "FINAL_REVIEW", require_note(payload)
     elif action == "discussion":
         require_state(record, "UNDER_REVIEW", "ADJUSTMENT_PENDING_RESPONSE", "FINAL_REVIEW")
         discussion = payload.discussion
         allowed = {"employee": {"in_person", "external_video", "exception"}, "manager": set(),
                    "project": {"consultation"}}[record.track]
+        if record.track == "project" and late:
+            allowed.add("exception")
         if not discussion or discussion.kind not in allowed:
             fail(422, "Select a permitted discussion type for this evaluation.")
         if discussion.kind != "exception" and not discussion.scheduled_at and not discussion.completed:
@@ -563,14 +807,17 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
         if record.discussion and record.discussion["kind"] == "exception":
             event["previous_waiver_reason"] = record.discussion["notes"]
         updates["discussion"] = discussion.model_dump(mode="json")
+        if late and record.response:
+            updates["response"] = None
     elif action == "finalize":
         require_state(record, "FINAL_REVIEW")
         end = annual_end(record)
         if end and today_in_manila() <= end and not early_exception(db, record.id):
             fail(409, "Finalization must wait until the annual review period ends or an administrator approves an exception.")
-        if record.track == "employee" and not (record.discussion and
-                (record.discussion["kind"] == "exception" or record.discussion["completed"])):
+        if (record.track == "employee" or (record.track == "project" and schedule)) and not discussion_satisfied(record):
             fail(409, "Record a completed one-on-one or a justified exception.")
+        if late and record.track != "manager" and not record.response:
+            fail(409, "The author must record counterremarks or acknowledge the review before final approval.")
         status, updates["final_decision"] = LOCKED, require_note(payload)
         updates["final_score"] = float(score(record.criteria, record.review["ratings"]))
     elif action == "reassign":
@@ -579,6 +826,8 @@ def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db
         if reassigned == record.reviewer_id:
             fail(422, "Choose a different reviewer.")
         authority = reassignment_authority(db, record, reassigned)
+        if authority == "project_manager":
+            reviewer(db, reassigned, record.subject_id, authority)
         event = {"reason": require_note(payload), "previous_reviewer": record.reviewer_id,
                  "previous_authority": record.reviewer_authority}
         if record.discussion and record.discussion["kind"] == "exception":
@@ -659,6 +908,33 @@ def change_cycle(payload: CycleChange, db: Session = Depends(get_db),
     db.commit()
 
 
+class FiscalDeadlineException(Input):
+    phase: Literal["self_evaluation", "discussion", "counterremarks"]
+    until: date
+    reason: Note
+
+
+@router.post("/administration/evaluations/{evaluation_id}/fiscal-deadline-exception", status_code=204)
+def extend_fiscal_deadline(evaluation_id: Identifier, payload: FiscalDeadlineException,
+                           db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+    require_admin(actor)
+    record = get_record(db, evaluation_id, actor, lock=True, administer=True)
+    if record.subject_id == actor.id:
+        fail(403, "Administrators cannot approve exceptions for their own evaluation.")
+    schedule = fiscal_dates(record)
+    if schedule is None or record.status == LOCKED:
+        fail(409, "Only unfinished fiscal evaluations can receive a deadline exception.")
+    _, original = schedule[payload.phase]
+    prior_deadline = effective_fiscal_dates(db, record)[payload.phase][1]
+    today = today_in_manila()
+    if not max(today, prior_deadline + timedelta(days=1)) <= payload.until <= max(today, original) + timedelta(days=30):
+        fail(422, "Select a later deadline within the 30-day exception limit.")
+    audit(db, record.id, actor.id, "fiscal_deadline_exception", record.status, record.status,
+          {"reason": payload.reason, "phase": payload.phase, "original_deadline": original.isoformat(),
+           "previous_deadline": prior_deadline.isoformat(), "until": payload.until.isoformat()})
+    db.commit()
+
+
 @router.post("/administration/evaluations/{evaluation_id}/early-annual-approval", status_code=204)
 def approve_early_annual(evaluation_id: Identifier, payload: EarlyReviewException, db: Session = Depends(get_db),
                          actor: Employee = Depends(get_current_employee)):
@@ -678,18 +954,48 @@ def approve_early_annual(evaluation_id: Identifier, payload: EarlyReviewExceptio
     db.commit()
 
 
+def require_designation_history_schema(db):
+    if not select_one(db, "SELECT to_regclass('public.ppr_reviewer_designation_history') AS history").history:
+        fail(503, "Reviewer designation history requires database migration 014. Contact your administrator.")
+
+
+@router.get("/administration/{scope}/{target_id}/reviewer-history")
+def designation_history(
+        scope: Literal["individuals", "projects"], target_id: Identifier,
+        before_id: Annotated[int | None, Query(gt=0, le=9223372036854775807)] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
+    require_admin(actor)
+    require_designation_history_schema(db)
+    target_column = "subject_id" if scope == "individuals" else "project_id"
+    events = [dict(row) for row in rows(db, f"""
+        SELECT id,designation_type,subject_id,project_id,evaluation_period,review_types,
+               previous_reviewer_id,new_reviewer_id,actor_id,occurred_at,action
+        FROM ppr_reviewer_designation_history
+        WHERE {target_column}=:target AND (CAST(:before AS bigint) IS NULL OR id<:before)
+        ORDER BY id DESC LIMIT :limit
+    """, target=target_id, before=before_id, limit=limit + 1)]
+    return {"events": events[:limit], "next_before_id": events[limit - 1]["id"] if len(events) > limit else None}
+
+
 @router.put("/administration/projects/{project_id}/reviewer", status_code=204)
 def designate(project_id: Identifier, payload: Designation, db: Session = Depends(get_db),
               actor: Employee = Depends(get_current_employee)):
     require_admin(actor)
+    if payload.reviewer_id == actor.id:
+        fail(403, "Administrators cannot designate themselves as reviewer.")
     project = select_one(db, "SELECT created_by FROM projects WHERE id=:id AND source='manager'", id=project_id)
     if not project:
         fail(404, "Project not found.")
+    require_independent_reviewer_change(db, actor.id, project.created_by, project_id)
     assigned = reviewer(db, payload.reviewer_id, project.created_by)
+    require_designation_history_schema(db)
     rows(db, """
-        INSERT INTO ppr_project_reviewers(project_id,reviewer_id,designated_by) VALUES(:id,:reviewer,:actor)
+        INSERT INTO ppr_project_reviewers(project_id,reviewer_id,designated_by,designated_at)
+        VALUES(:id,:reviewer,:actor,clock_timestamp())
         ON CONFLICT(project_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,
           designated_by=excluded.designated_by,designated_at=clock_timestamp()
+        WHERE ppr_project_reviewers.reviewer_id IS DISTINCT FROM excluded.reviewer_id
     """, id=project_id, reviewer=assigned, actor=actor.id)
     db.commit()
 
@@ -698,13 +1004,19 @@ def designate(project_id: Identifier, payload: Designation, db: Session = Depend
 def designate_individual(subject_id: Identifier, payload: Designation, db: Session = Depends(get_db),
                          actor: Employee = Depends(get_current_employee)):
     require_admin(actor)
+    if payload.reviewer_id == actor.id:
+        fail(403, "Administrators cannot designate themselves as reviewer.")
+    require_independent_reviewer_change(db, actor.id, subject_id)
     if not select_one(db, "SELECT id FROM employees WHERE id=:id AND is_active", id=subject_id):
         fail(404, "Assessment author not found.")
     assigned = reviewer(db, payload.reviewer_id, subject_id)
+    require_designation_history_schema(db)
     rows(db, """
-        INSERT INTO ppr_individual_reviewers(subject_id,reviewer_id,designated_by) VALUES(:id,:reviewer,:actor)
+        INSERT INTO ppr_individual_reviewers(subject_id,reviewer_id,designated_by,designated_at)
+        VALUES(:id,:reviewer,:actor,clock_timestamp())
         ON CONFLICT(subject_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,
           designated_by=excluded.designated_by,designated_at=clock_timestamp()
+        WHERE ppr_individual_reviewers.reviewer_id IS DISTINCT FROM excluded.reviewer_id
     """, id=subject_id, reviewer=assigned, actor=actor.id)
     db.commit()
 
@@ -749,6 +1061,7 @@ def correct_reviewer_authority(evaluation_id: Identifier, payload: AuthorityCorr
     require_admin(actor)
     require_authority_schema(db)
     record = get_record(db, evaluation_id, actor, lock=True, administer=True)
+    require_independent_reviewer_change(db, actor.id, record.subject_id, record.project_id, record.reviewer_id)
     if (record.version, record.subject_id, record.reviewer_id) != (
             payload.version, payload.subject_id, payload.reviewer_id):
         fail(409, "Evaluation version, subject, or reviewer has changed.")

@@ -59,8 +59,7 @@ test("administrator provisions, imports, and activates accounts through the live
 
   try {
     const admin = await page();
-    await login(admin, "batch1-admin@example.com", bootstrapPassword, "/manager");
-    await admin.getByRole("link", { name: "Administration" }).click();
+    await login(admin, "batch1-admin@example.com", bootstrapPassword, "/administration");
     await admin.getByRole("heading", { name: "Account administration" }).waitFor();
     await admin.route(api + "/auth/me", async route => {
       if (route.request().method() !== "GET") return route.fallback();

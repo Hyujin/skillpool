@@ -48,7 +48,7 @@ describe("Manager authentication and routing", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it.each(["manager", "MANAGER", "admin", "ADMIN"])("restores a %s session into the Manager workspace", async role => {
+  it.each(["manager", "MANAGER"])("restores a %s session into the Manager workspace", async role => {
     sessionStorage.setItem("skillpool_access_token", "test-session");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role })));
     render(<App />);
@@ -56,9 +56,9 @@ describe("Manager authentication and routing", () => {
     expect(window.location.pathname).toBe("/manager");
   });
 
-  it("redirects an employee away from a direct Manager URL", async () => {
+  it.each(["employee", "admin", "ADMIN"])("redirects a %s away from a direct Manager URL", async role => {
     sessionStorage.setItem("skillpool_access_token", "employee-session");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "employee" })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role })));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Employee dashboard" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/dashboard");

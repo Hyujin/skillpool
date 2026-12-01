@@ -34,7 +34,7 @@ router = APIRouter(prefix="/manager", tags=["Manager"])
 
 
 def require_manager(employee: Employee = Depends(get_current_employee)) -> Employee:
-    if employee.role.lower() not in {"manager", "admin"}:
+    if employee.role.lower() != "manager":
         raise HTTPException(status_code=403, detail="Manager access required")
     return employee
 

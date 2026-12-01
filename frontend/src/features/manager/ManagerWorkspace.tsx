@@ -107,7 +107,6 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
           action: () => leave(() => setView("performance")) },
       ] },
       { label: "Workspaces", items: [
-        ...(employee.role.toLowerCase() === "admin" ? [{ label: "Administration", icon: "people" as const, to: "/administration", beforeNavigate: editor.closeEditor }] : []),
         { label: "My employee profile", icon: "person", to: "/dashboard", beforeNavigate: editor.closeEditor },
       ] },
     ]}>

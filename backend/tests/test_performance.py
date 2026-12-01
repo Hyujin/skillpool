@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal
 from json import dumps
@@ -322,7 +323,11 @@ def test_cycle_authorization_and_missing_employment_are_distinct(client, db_sess
     payload = {"year": 2026, "quarter": 3, "is_open": True, "reason": "Historical catch-up window."}
     start = {"track": "employee", "year": 2026, "quarter": 3}
     post = {"track": "employee", "post_project": True, "assignment_id": assignment.id}
-    assert checked(client.get(options, headers=headers(employee)))["periods"] == []
+    def legacy_periods(person):
+        return [item["key"] for item in checked(client.get(options, headers=headers(person)))["periods"]
+                if item.get("calendar") != "fiscal"]
+
+    assert legacy_periods(employee) == []
     checked(client.post("/performance", headers=headers(employee), json=start), 409)
     checked(client.post("/performance", headers=headers(employee), json=post), 409)
     checked(client.get(cycle, headers=headers(manager)), 403)
@@ -331,9 +336,9 @@ def test_cycle_authorization_and_missing_employment_are_distinct(client, db_sess
     checked(client.put(cycle, headers=headers(admin), json={**payload, "reason": "   "}), 422)
     checked(client.put(cycle, headers=headers(admin), json=payload), 204)
     checked(client.put(cycle, headers=headers(admin), json=payload), 409)
-    assert [item["key"] for item in checked(client.get(options, headers=headers(employee)))["periods"]] == ["2026-Q3"]
+    assert legacy_periods(employee) == ["2026-Q3"]
     db_session.execute(text("UPDATE employee_employment SET hire_date=NULL WHERE employee_id=:id"), {"id": other.id})
-    assert checked(client.get(options, headers=headers(other)))["periods"] == []
+    assert legacy_periods(other) == []
     assert "missing a hire date" in checked(client.post("/performance", headers=headers(other), json=start), 422)["detail"]
     db_session.execute(text("DELETE FROM employee_employment WHERE employee_id=:id"), {"id": other.id})
     assert "No employment record" in checked(client.post("/performance", headers=headers(other), json=start), 422)["detail"]
@@ -341,10 +346,10 @@ def test_cycle_authorization_and_missing_employment_are_distinct(client, db_sess
         INSERT INTO employee_employment(employee_id,hire_date,reporting_manager_id)
         VALUES (:id,'2026-10-01',:reviewer)
     """), {"id": other.id, "reviewer": manager.id})
-    assert checked(client.get(options, headers=headers(other)))["periods"] == []
+    assert legacy_periods(other) == []
     assert "must overlap" in checked(client.post("/performance", headers=headers(other), json=start), 422)["detail"]
     item = evaluation(client, employee, **start)
-    assert checked(client.get(options, headers=headers(employee)))["periods"] == []
+    assert legacy_periods(employee) == []
     checked(client.post("/performance", headers=headers(employee), json=start), 409)
     checked(client.put(cycle, headers=headers(admin), json={**payload, "is_open": False}), 204)
     checked(client.post("/performance", headers=headers(other), json=start), 409)
@@ -628,3 +633,436 @@ def test_authority_correction_rolls_back_and_serializes(disposable_review_databa
         assert correction["details"] == {"previous_authority": "project_manager",
                                          "corrected_authority": "reporting_manager",
                                          "reviewer_id": assigned.id, "reason": payload["reason"]}
+
+
+@pytest.mark.parametrize(("quarter", "start", "deadline", "discuss", "counter"), [
+    (3, date(2026, 10, 1), date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 16)),
+    (4, date(2027, 1, 1), date(2027, 3, 1), date(2027, 3, 2), date(2027, 3, 16)),
+])
+def test_admin_personal_fiscal_review_and_separate_exception_authority(
+        client, db_session, review_people, monkeypatch, quarter, start, deadline, discuss, counter):
+    _, other, manager, _, _, admin, _, _ = review_people
+    db_session.execute(text("""
+        INSERT INTO employee_employment(employee_id,hire_date,reporting_manager_id)
+        VALUES (:id,'2023-01-01',:reviewer)
+    """), {"id": admin.id, "reviewer": manager.id})
+    monkeypatch.setattr(performance, "today_in_manila", lambda: start)
+    assert checked(client.get("/performance/options", headers=headers(admin)))["tracks"] == ["employee"]
+    checked(client.get("/performance/administration/cycles", headers=headers(admin)))
+    checked(client.get("/performance/administration/cycles", headers=headers(manager)), 403)
+    item = evaluation(client, admin, "employee", year=2026, quarter=quarter, calendar="fiscal")
+    draft = record(client, admin, item)
+    assert draft["reviewer_id"] == manager.id
+    assert draft["period_key"] == f"FY2026-Q{quarter}"
+    checked(client.get(f"/performance/{item}", headers=headers(other)), 404)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: deadline)
+    action(client, admin, item, 1, "submit", assessment=assessment(draft))
+    action(client, manager, item, 2, "begin_review", 409)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: discuss)
+    action(client, manager, item, 2, "begin_review")
+    action(client, manager, item, 3, "discussion", discussion={"kind": "exception", "notes": "Written feedback agreed."})
+    action(client, manager, item, 4, "review", review=reviewer_terms(draft))
+    action(client, manager, item, 5, "finalize", 409, note="Not yet in final approval window.")
+    monkeypatch.setattr(performance, "today_in_manila", lambda: counter)
+    action(client, manager, item, 5, "finalize", note="Reviewed the evidence and confirmed the final rating.")
+    assert record(client, admin, item)["status"] == "FINALIZED_LOCKED"
+
+
+def test_fiscal_assignment_and_personal_reviews_are_separate_and_late_actions_are_audited(
+        client, review_people, monkeypatch):
+    employee, _, manager, _, _, admin, project, assignment = review_people
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 10, 1))
+    options = checked(client.get("/performance/options", headers=headers(employee)))
+    assert options["quarterly_assignments"] == [{"id": assignment.id, "name": project.name}]
+    payload = {"year": 2026, "quarter": 3, "calendar": "fiscal"}
+    personal = evaluation(client, employee, "employee", **payload)
+    project_contribution = evaluation(client, employee, "employee", assignment_id=assignment.id, **payload)
+    assert record(client, employee, personal)["assignment_id"] is None
+    assert record(client, employee, project_contribution)["assignment_id"] == assignment.id
+    checked(client.get(f"/performance/{personal}", headers=headers(admin)), 404)
+    checked(client.put(f"/performance/administration/individuals/{employee.id}/reviewer",
+                       headers=headers(admin), json={"reviewer_id": admin.id}), 403)
+    checked(client.put(f"/performance/administration/projects/{project.id}/reviewer",
+                       headers=headers(admin), json={"reviewer_id": admin.id}), 403)
+    action(client, admin, personal, 1, "reassign", 403, reviewer_id=admin.id, note="Self-assignment attempt.")
+
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 2))
+    draft = record(client, employee, personal)
+    assert draft["status"] == "DRAFT" and draft["in_window_actions"] == []
+    action(client, employee, personal, 1, "submit", 409, assessment=assessment(draft))
+    endpoint = f"/performance/administration/evaluations/{personal}/fiscal-deadline-exception"
+    exception = {"phase": "self_evaluation", "until": "2027-01-04", "reason": "Documented service outage."}
+    checked(client.post(endpoint, json=exception, headers=headers(manager)), 403)
+    checked(client.post(endpoint, json=exception, headers=headers(admin)), 204)
+    action(client, employee, project_contribution, 1, "submit", 409, assessment=assessment(draft))
+    action(client, employee, personal, 1, "submit", assessment=assessment(draft))
+    events = record(client, employee, personal)["audit"]
+    assert events[1]["actor_id"] == admin.id
+    assert events[1]["details"] == {**exception, "original_deadline": "2026-12-01", "previous_deadline": "2026-12-01"}
+    post = evaluation(client, employee, "employee", post_project=True, assignment_id=assignment.id)
+    assert record(client, employee, post)["period_key"] == f"assignment-{assignment.id}"
+
+
+def test_fiscal_calendar_covers_leap_days_and_has_no_phase_overlap():
+    from datetime import timedelta
+
+    assert performance.fiscal_quarter(2023, 4) == (date(2024, 1, 1), date(2024, 3, 31))
+    assert performance.current_fiscal_quarter(date(2024, 3, 31)) == (2023, 4)
+    assert performance.current_fiscal_quarter(date(2024, 4, 1)) == (2024, 1)
+    phases = list(performance.fiscal_schedule(2023, 4).values())
+    assert all(a[1] + timedelta(days=1) == b[0] for a, b in zip(phases, phases[1:]))
+    assert [(end - start).days + 1 for start, end in phases[1:]] == [14, 14, 2]
+
+
+def test_fiscal_project_review_preserves_area_head_and_discussion_requirement(client, db_session, review_people, monkeypatch):
+    _, _, manager, _, area, admin, project, _ = review_people
+    checked(client.put(f"/performance/administration/projects/{project.id}/reviewer",
+                       headers=headers(admin), json={"reviewer_id": area.id}), 204)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 10, 1))
+    options = checked(client.get("/performance/options", headers=headers(manager)))
+    assert "employee" in options["tracks"]
+    assert project.id in options["periods"][0]["project_ids"]
+    unstaffed = Project(name="Unstaffed fiscal project", created_by=manager.id, source="manager",
+                        status="ACTIVE", start_date=date(2026, 9, 1), end_date=date(2026, 12, 20))
+    db_session.add(unstaffed)
+    db_session.flush()
+    checked(client.put(f"/performance/administration/projects/{unstaffed.id}/reviewer",
+                       headers=headers(admin), json={"reviewer_id": area.id}), 204)
+    checked(client.post("/performance", headers=headers(manager), json={
+        "track": "project", "year": 2026, "quarter": 3, "calendar": "fiscal", "project_id": unstaffed.id,
+    }), 422)
+    item = evaluation(client, manager, "project", year=2026, quarter=3, calendar="fiscal", project_id=project.id)
+    draft = record(client, manager, item)
+    assert draft["reviewer_authority"] == "area_head"
+    checked(client.get(f"/performance/{item}", headers=headers(admin)), 404)
+    action(client, manager, item, 1, "submit", assessment=assessment(draft))
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 2))
+    action(client, area, item, 2, "begin_review")
+    action(client, area, item, 3, "discussion", discussion={
+        "kind": "consultation", "completed": True, "notes": "Reviewed project delivery evidence."})
+    action(client, area, item, 4, "review", review=reviewer_terms(draft))
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 16))
+    action(client, area, item, 5, "finalize", note="Confirmed delivery and project outcomes.")
+    assert record(client, manager, item)["status"] == "FINALIZED_LOCKED"
+
+
+@pytest.mark.parametrize("quarter,track,assignment_review", [
+    (3, "employee", False), (4, "employee", False),
+    (3, "employee", True), (4, "employee", True),
+    (3, "project", False), (4, "project", False),
+])
+def test_late_fiscal_review_fast_tracks_without_skipping_safeguards(
+        client, db_session, review_people, monkeypatch, quarter, track, assignment_review):
+    employee, outsider, owner, _, area, admin, project, assignment = review_people
+    checked(client.put(f"/performance/administration/projects/{project.id}/reviewer",
+                       headers=headers(admin), json={"reviewer_id": area.id}), 204)
+    if quarter == 4:
+        project.status = "ACTIVE"
+        project.end_date = date(2027, 3, 31)
+        db_session.flush()
+        db_session.execute(text("""
+            UPDATE employee_projects SET end_date='2027-03-31', assignment_status='ACTIVE', effective_end_date=NULL
+            WHERE id=:id
+        """), {"id": assignment.id})
+    business_day = date(2026, 12, 10) if quarter == 3 else date(2027, 3, 20)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: business_day)
+    author, reviewer = (owner, area) if track == "project" else (employee, owner)
+    source = {"project_id": project.id} if track == "project" else (
+        {"assignment_id": assignment.id} if assignment_review else {})
+    choices = checked(client.get("/performance/options", headers=headers(author)))
+    fiscal = next(period for period in choices["periods"] if period.get("calendar") == "fiscal")
+    assert fiscal["submission_deadline"] == ("2026-12-01" if quarter == 3 else "2027-03-01")
+    item = evaluation(client, author, track, calendar="fiscal", year=2026, quarter=quarter, **source)
+    draft = record(client, author, item)
+    assert draft["reviewer_id"] == reviewer.id and draft["submission"] is None
+    checked(client.get(f"/performance/{item}", headers=headers(reviewer)), 404)
+    action(client, author, item, 1, "save", assessment=assessment(draft))
+    action(client, author, item, 2, "submit", assessment=assessment(draft))
+    submitted = record(client, author, item)
+    assert not submitted["overdue"]
+    assert submitted["submission"] == {
+        "late": True, "original_deadline": fiscal["submission_deadline"],
+        "submitted_at": submitted["audit"][-1]["occurred_at"],
+    }
+    assert next(row for row in checked(client.get("/performance", headers=headers(reviewer))) if row["id"] == item)["late"]
+    action(client, outsider, item, 3, "begin_review", 404)
+    action(client, reviewer, item, 3, "begin_review")
+    terms = reviewer_terms(draft)
+    if quarter == 4:
+        adjusted = next(iter(terms["ratings"]))
+        terms["ratings"][adjusted] = 4
+        terms["reasons"] = {adjusted: "Documented reviewer evidence."}
+    action(client, reviewer, item, 4, "review", review=terms)
+    action(client, author, item, 5, "respond", 409, note="No discussion yet.")
+    discussion = ({"kind": "consultation" if track == "project" else "in_person", "completed": True,
+                   "notes": "Discussed the evidence and recorded the author's questions."}
+                  if quarter == 4 else {"kind": "exception",
+                                        "notes": "The author and reviewer agreed to discuss the evidence in writing."})
+    action(client, reviewer, item, 5, "discussion", discussion=discussion)
+    action(client, reviewer, item, 6, "finalize", 409, note="Counterremarks are outstanding.")
+    action(client, author, item, 6, "respond", note="Reviewed the decision and supporting evidence.")
+    action(client, reviewer, item, 7, "finalize", note="Final decision considers the author's response.")
+    locked = record(client, author, item)
+    assert locked["status"] == "FINALIZED_LOCKED"
+    assert locked["submission"] == submitted["submission"]
+    assert not any(event["action"] == "fiscal_deadline_exception" for event in locked["audit"])
+    action(client, reviewer, item, 8, "discussion", 409, discussion={
+        "kind": "exception", "notes": "Attempt to revise a finalized review."})
+
+
+def test_fiscal_last_day_allows_late_creation_but_rejects_new_drafts_after_closure(
+        client, review_people, monkeypatch):
+    employee, other, reviewer, _, _, _, _, _ = review_people
+    payload = {"calendar": "fiscal", "year": 2026, "quarter": 3}
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 31))
+    item = evaluation(client, employee, "employee", **payload)
+    draft = record(client, employee, item)
+    action(client, employee, item, 1, "submit", assessment=assessment(draft))
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 1))
+    checked(client.post("/performance", headers=headers(other), json={"track": "employee", **payload}), 409)
+    action(client, reviewer, item, 2, "begin_review", 409)
+    overdue = record(client, employee, item)
+    assert overdue["status"] == "SUBMITTED" and overdue["overdue"]
+    assert overdue["in_window_actions"] == []
+
+
+def test_administrator_cannot_change_own_reviewer_via_any_individual_endpoint(client, db_session, review_people):
+    _, _, manager, line, area, admin, _, _ = review_people
+    db_session.execute(text("""
+        INSERT INTO employee_employment(employee_id,hire_date,reporting_manager_id)
+        VALUES (:id,'2023-01-01',:reviewer)
+    """), {"id": admin.id, "reviewer": manager.id})
+    peer = Employee(email="ppr-peer-admin@example.invalid", full_name="Independent Admin",
+                    role="admin", hashed_password="unused", is_active=True)
+    db_session.add(peer)
+    db_session.flush()
+    item = evaluation(client, admin, "employee", year=2026, quarter=3)
+    initial = record(client, admin, item)
+    designation = f"/performance/administration/individuals/{admin.id}/reviewer"
+    checked(client.put(designation, headers=headers(admin), json={"reviewer_id": line.id}), 403)
+    action(client, admin, item, 1, "reassign", 403, reviewer_id=line.id, note="Conflicted action")
+    correction = f"/performance/administration/evaluations/{item}/correct-reviewer-authority"
+    checked(client.post(correction, headers=headers(admin), json={
+        "version": 1, "subject_id": admin.id, "reviewer_id": manager.id, "reason": "Conflicted action",
+    }), 403)
+    assert record(client, admin, item) == initial
+    assert db_session.scalar(text("SELECT count(*) FROM ppr_individual_reviewers WHERE subject_id=:id"), {"id": admin.id}) == 0
+    checked(client.put(designation, headers=headers(peer), json={"reviewer_id": line.id}), 204)
+    assert record(client, admin, item)["reviewer_id"] == manager.id
+    action(client, peer, item, 1, "reassign", reviewer_id=area.id, note="Independent reviewer change.")
+    changed = record(client, admin, item)
+    assert changed["reviewer_id"] == area.id and changed["version"] == 2
+    assert [event["action"] for event in changed["audit"]] == ["created", "reassign"]
+    assert changed["audit"][-1]["actor_id"] == peer.id
+
+
+@pytest.mark.parametrize("track", ["employee", "manager", "project"])
+def test_equivalent_quarters_cannot_create_duplicate_reviews(client, db_session, review_people, monkeypatch, track):
+    employee, _, owner, _, area, admin, project, _ = review_people
+    actor = employee if track == "employee" else owner
+    source = {"project_id": project.id} if track == "project" else {}
+    if track == "project":
+        checked(client.put(f"/performance/administration/projects/{project.id}/reviewer", headers=headers(admin),
+                           json={"reviewer_id": area.id}), 204)
+    item = evaluation(client, actor, track, year=2026, quarter=3, **source)
+    original = record(client, actor, item)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 9, 10))
+    fiscal = {"track": track, "year": 2026, "quarter": 2, "calendar": "fiscal", **source}
+    checked(client.post("/performance", headers=headers(actor), json=fiscal), 409)
+    assert not any(p["key"] in {"2026-Q3", "FY2026-Q2"} for p in
+                   checked(client.get("/performance/options", headers=headers(actor)))["periods"]
+                   if (project.id in p["project_ids"] if track == "project" else track in p["individual_tracks"]))
+    assert record(client, actor, item) == {**original, "today": "2026-09-10"}
+
+    db_session.execute(text("INSERT INTO ppr_review_cycles VALUES ('2027-Q3',true)"))
+    if track == "project":
+        project.end_date = date(2027, 12, 15)
+        db_session.execute(text("""
+            UPDATE employee_projects SET assignment_status='ACTIVE',effective_end_date=NULL,end_date='2027-12-15'
+            WHERE project_id=:id
+        """), {"id": project.id})
+        db_session.flush()
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 9, 10))
+    legacy = {"track": track, "year": 2027, "quarter": 3, **source}
+    assert "active fiscal" in checked(client.post("/performance", headers=headers(actor), json=legacy), 409)["detail"]
+    evaluation(client, actor, track, year=2027, quarter=2, calendar="fiscal", **source)
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 10, 1))
+    assert "equivalent" in checked(client.post("/performance", headers=headers(actor), json=legacy), 409)["detail"]
+
+
+def test_project_owner_with_admin_role_cannot_change_project_reviewers(client, db_session, review_people):
+    employee, _, owner, _, area, admin, project, assignment = review_people
+    endpoint = f"/performance/administration/projects/{project.id}/reviewer"
+    checked(client.put(endpoint, headers=headers(admin), json={"reviewer_id": area.id}), 204)
+    overall = evaluation(client, owner, "project", year=2026, quarter=3, project_id=project.id)
+    leadership = evaluation(client, owner, "manager", year=2026, quarter=3)
+    contribution = evaluation(client, employee, "employee", post_project=True, assignment_id=assignment.id)
+    owner.role = "admin"
+    db_session.flush()
+    checked(client.put(endpoint, headers=headers(owner), json={"reviewer_id": admin.id}), 403)
+    action(client, owner, overall, 1, "reassign", 403, reviewer_id=area.id, note="Conflicted owner")
+    action(client, owner, leadership, 1, "reassign", 403, reviewer_id=area.id, note="Conflicted subject")
+    action(client, owner, contribution, 1, "reassign", 403, reviewer_id=area.id, note="Conflicted owner")
+    assert db_session.scalar(text("SELECT count(*) FROM ppr_audit_events WHERE action='reassign' AND evaluation_id IN (:a,:b,:c)"),
+                             {"a": overall, "b": contribution, "c": leadership}) == 0
+
+
+
+def test_equivalent_period_creations_serialize_across_fiscal_close(disposable_review_database, monkeypatch):
+    engine, migration = disposable_review_database
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+        db.exec_driver_sql(migration, execution_options={"no_parameters": True})
+        for file in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("01[12]_*.sql")):
+            db.exec_driver_sql(file.read_text(encoding="utf-8"), execution_options={"no_parameters": True})
+    with Session(engine, expire_on_commit=False) as db, db.begin():
+        employee, _, _, _, _, _, _, _ = review_people.__wrapped__(db, monkeypatch)
+
+    def isolated():
+        with Session(engine) as db:
+            yield db
+
+    business_date = ContextVar("business_date")
+    resolve = performance.resolve_context
+    barrier = Barrier(2)
+
+    def resolve_on_either_side_of_close(db, actor, payload):
+        token = business_date.set(date(2026, 9, 30) if payload.calendar == "fiscal" else date(2026, 10, 1))
+        try:
+            terms = resolve(db, actor, payload)
+            barrier.wait(timeout=10)
+            return terms
+        finally:
+            business_date.reset(token)
+
+    monkeypatch.setattr(performance, "today_in_manila", business_date.get)
+    monkeypatch.setattr(performance, "resolve_context", resolve_on_either_side_of_close)
+    monkeypatch.setitem(app.dependency_overrides, get_db, isolated)
+    with TestClient(app) as api, ThreadPoolExecutor(max_workers=2) as pool:
+        def create(calendar, quarter):
+            return api.post("/performance", headers=headers(employee),
+                            json={"track": "employee", "calendar": calendar, "year": 2026, "quarter": quarter})
+
+        pending = [pool.submit(create, calendar, quarter) for calendar, quarter in [("fiscal", 2), ("legacy", 3)]]
+        responses = [call.result(timeout=20) for call in pending]
+        assert sorted(response.status_code for response in responses) == [201, 409]
+        assert "equivalent" in next(response for response in responses if response.status_code == 409).json()["detail"]
+    with engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM ppr_evaluations")) == 1
+        assert db.scalar(text("SELECT count(*) FROM ppr_audit_events WHERE action='created'")) == 1
+
+
+@pytest.mark.parametrize("scope", ["individuals", "projects"])
+def test_designation_history_records_initial_and_ordered_replacements(client, db_session, review_people, scope):
+    employee, _, owner, line, area, admin, project, _ = review_people
+    target = employee.id if scope == "individuals" else project.id
+    route = f"/performance/administration/{scope}/{target}/reviewer"
+    history = route + "-history"
+    checked(client.get(history), 401)
+    checked(client.get(history, headers=headers(line)), 403)
+    checked(client.put(route, headers=headers(line), json={"reviewer_id": area.id}), 403)
+    checked(client.put(route, headers=headers(admin), json={"reviewer_id": employee.id}), 422 if scope == "individuals" else 409)
+    checked(client.put(route, headers=headers(admin), json={"reviewer_id": admin.id}), 403)
+    conflict_route = f"/performance/administration/individuals/{admin.id}/reviewer"
+    if scope == "projects":
+        owner.role = "admin"
+        db_session.flush()
+        conflict_route = route
+    checked(client.put(conflict_route, headers=headers(owner if scope == "projects" else admin),
+                       json={"reviewer_id": line.id}), 403)
+    assert checked(client.get(history, headers=headers(admin)))["events"] == []
+
+    for person in (line, area, line, line):
+        checked(client.put(route, headers=headers(admin), json={"reviewer_id": person.id}), 204)
+
+    first_page = checked(client.get(history, headers=headers(admin), params={"limit": 2}))
+    second_page = checked(client.get(history, headers=headers(admin), params={"limit": 2, "before_id": first_page["next_before_id"]}))
+    assert second_page["next_before_id"] is None
+    events = list(reversed(first_page["events"] + second_page["events"]))
+    assert [(event["action"], event["previous_reviewer_id"], event["new_reviewer_id"]) for event in events] == [
+        ("initial_designation", None, line.id), ("replacement", line.id, area.id), ("replacement", area.id, line.id),
+    ]
+    for event in events:
+        assert set(event) == {"id", "designation_type", "subject_id", "project_id", "evaluation_period", "review_types",
+                              "previous_reviewer_id", "new_reviewer_id", "actor_id", "occurred_at", "action"}
+        assert event["actor_id"] == admin.id and event["occurred_at"]
+        assert event["evaluation_period"] == "all_periods"
+        if scope == "individuals":
+            assert (event["designation_type"], event["subject_id"], event["project_id"]) == ("individual", target, None)
+            assert event["review_types"] == ["employee_recurring", "manager_recurring"]
+        else:
+            assert (event["designation_type"], event["subject_id"], event["project_id"]) == ("project", None, target)
+            assert event["review_types"] == ["overall_project_recurring", "overall_project_post_completion"]
+
+
+@pytest.mark.parametrize("scope", ["individuals", "projects"])
+def test_designation_history_upgrade_rollback_and_concurrent_replacements(
+        disposable_review_database, monkeypatch, scope):
+    engine, migration = disposable_review_database
+    migration_dir = Path(__file__).resolve().parents[1] / "migrations"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+        db.exec_driver_sql(migration, execution_options={"no_parameters": True})
+        db.exec_driver_sql((migration_dir / "011_ppr_review_cycles.sql").read_text(encoding="utf-8"),
+                           execution_options={"no_parameters": True})
+
+    with Session(engine, expire_on_commit=False) as db, db.begin():
+        employee, _, _, line, area, admin, project, _ = review_people.__wrapped__(db, monkeypatch)
+        other_admin = Employee(email="peer-admin@example.test", full_name="Peer Admin",
+                               hashed_password="unused", role="admin", is_active=True)
+        next_reviewer = Employee(email="next-reviewer@example.test", full_name="Next Reviewer",
+                                 hashed_password="unused", role="manager", is_active=True)
+        db.add_all([other_admin, next_reviewer])
+        if scope == "individuals":
+            table, key, target = "ppr_individual_reviewers", "subject_id", employee.id
+        else:
+            table, key, target = "ppr_project_reviewers", "project_id", project.id
+        db.execute(text(f"INSERT INTO {table}({key},reviewer_id,designated_by) VALUES(:id,:reviewer,:actor)"),
+                   {"id": target, "reviewer": line.id, "actor": admin.id})
+
+    def isolated():
+        with Session(engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, isolated)
+    base = f"/performance/administration/{scope}/{target}/reviewer"
+    active_sql = text(f"SELECT reviewer_id,designated_by,designated_at FROM {table} WHERE {key}=:id")
+    with TestClient(app, raise_server_exceptions=False) as api:
+        checked(api.put(base, headers=headers(admin), json={"reviewer_id": area.id}), 503)
+        checked(api.get(base + "-history", headers=headers(admin)), 503)
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+            baseline = db.execute(active_sql, {"id": target}).one()
+            history_sql = (migration_dir / "014_ppr_reviewer_designation_history.sql").read_text(encoding="utf-8")
+            for _ in range(2):
+                db.exec_driver_sql(history_sql, execution_options={"no_parameters": True})
+            assert db.execute(active_sql, {"id": target}).one() == baseline
+        assert checked(api.get(base + "-history", headers=headers(admin)))["events"] == []
+        with engine.begin() as db:
+            db.execute(text("ALTER TABLE ppr_reviewer_designation_history ADD CONSTRAINT reject_test_history CHECK (false)"))
+        assert api.put(base, headers=headers(admin), json={"reviewer_id": area.id}).status_code == 500
+        with engine.begin() as db:
+            assert db.execute(active_sql, {"id": target}).one() == baseline
+            db.execute(text("ALTER TABLE ppr_reviewer_designation_history DROP CONSTRAINT reject_test_history"))
+        assert checked(api.get(base + "-history", headers=headers(admin)))["events"] == []
+
+        barrier = Barrier(2)
+
+        def replace(actor, assigned):
+            barrier.wait(timeout=10)
+            return api.put(base, headers=headers(actor), json={"reviewer_id": assigned.id})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            requests = [pool.submit(replace, actor, assigned) for actor, assigned in ((admin, area), (other_admin, next_reviewer))]
+            assert [request.result(timeout=20).status_code for request in requests] == [204, 204]
+        events = checked(api.get(base + "-history", headers=headers(admin)))["events"]
+        latest, earlier = events
+        assert {event["actor_id"] for event in events} == {admin.id, other_admin.id}
+        assert {event["new_reviewer_id"] for event in events} == {next_reviewer.id, area.id}
+        assert latest["action"] == earlier["action"] == "replacement"
+        assert earlier["previous_reviewer_id"] == line.id
+        assert latest["previous_reviewer_id"] == earlier["new_reviewer_id"]
+        with engine.connect() as db:
+            active = db.execute(active_sql, {"id": target}).one()
+            assert (active.reviewer_id, active.designated_by) == (latest["new_reviewer_id"], latest["actor_id"])
+            for statement in ("UPDATE ppr_reviewer_designation_history SET action=action",
+                              "DELETE FROM ppr_reviewer_designation_history", "TRUNCATE ppr_reviewer_designation_history"):
+                with pytest.raises(DBAPIError, match="immutable"), db.begin_nested():
+                    db.execute(text(statement))

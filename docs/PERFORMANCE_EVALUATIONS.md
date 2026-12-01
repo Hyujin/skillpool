@@ -6,32 +6,88 @@ Employee, manager, and project evaluations keep independent scores. SkillPool's
 legacy assignment PPR fields, recommendations, and analytics retain their
 existing behavior.
 
+## Role and workspace access
+
+| Application role | Employee Workspace and personal reviews | Manager Workspace and owned-project operations | Administration and PPR exceptions |
+|---|---|---|---|
+| Employee | Yes | ? | ? |
+| Project Manager | Yes | Yes, subject to project ownership | ? |
+| Systems Administrator | Yes | ? | Yes |
+
+SkillPool stores one application role per account. Designation as a reviewer
+provides access to the assigned review under its existing disclosure rules.
+It does not route the reviewer into another workspace. Administrative access
+provides exception and metadata actions without access to confidential ratings,
+comments, or evidence solely through the administrator role. Administrators
+cannot designate or reassign themselves as reviewers. Reviewer changes for
+an administrator's own evaluation or reporting designation require an
+independent administrator. An administrator who owns the project or is the
+current reviewer also cannot change that evaluation's reviewer assignment.
+
 ## Tracks and periods
 
-| Track | Author | Reviewer | Eligible periods |
-|---|---|---|---|
-| Employee | Employee | Administrator-designated reviewer, or the reporting manager when there is no designation. The project owner reviews a post-project assessment. | Q1–Q3, full-year Q4, or a personal assignment with a recorded completion and valid effective dates. A confirmed assignment with recorded dates that ended on a completed manager-owned project can also qualify. |
-| Manager | Manager or administrator | Designated Line Manager | Q1–Q3 or full-year Q4 |
-| Project | Manager who owns the project | Area Head of Delivery explicitly designated for the project | Q1–Q3, full-year Q4 clipped to the project's dates, or a separate assessment after recorded project completion |
+| Track | Author | Reviewer |
+|---|---|---|
+| Personal employee | Any eligible workforce member, including managers and administrators | Administrator-designated reviewer, then reporting manager |
+| Project contribution | Workforce member with a qualifying overlapping or completed assignment | Authorized Project Manager responsible for the project |
+| Manager | Project Manager | Designated Line Manager |
+| Overall project | Project Manager who owns the project | Designated Area Head of Delivery |
 
-Periods use inclusive calendar dates in Asia/Manila. Recurring cycles start
-closed and can be opened by a performance administrator once the quarter begins.
-Q4 can open on October 1 and represents the whole calendar year.
-Individual recurring reviews require a recorded employment
-overlap. Project recurring reviews require a project overlap, so a partial-year
-project reports on the part of the year it was scheduled to run. Recurring
-reviews can be submitted after their assessment period ends. Annual review
-submission and finalization wait until January 1, even when a project ended
-earlier, unless an administrator documents an exception on that evaluation.
-A historical
-review records the reviewer designation at creation. The system cannot infer
-earlier reporting relationships from the current employment record.
+Personal evaluations need recorded employment overlapping the applicable
+fiscal quarter. The assignment contribution review has its own assignment
+and fiscal-period identity. Overall project ratings have a separate project
+identity. Post-project reviews retain their existing recorded-completion checks
+and independently managed review window.
 
-Review the full year's evidence for annual assessments. Consult earlier
-quarterly evaluations where their evidence is relevant. The system does not
-average quarterly scores into an annual score. The subject, track, and period
-uniquely identify an original evaluation. An amendment is a subsequent version
-of that same evaluation.
+### Automatic fiscal schedule
+
+Business dates are inclusive and use Asia/Manila. The fiscal year is named
+for its starting April. Q1 is Apr?Jun, Q2 Jul?Sep, Q3 Oct?Dec, and Q4 Jan?Mar
+of the following calendar year. Q4 is the annual record for the three recurring
+tracks. Its evidence covers the fiscal year, clipped to project dates for an
+overall project review. Assignment contributions cover the verified assignment
+interval within the quarter. Annual ratings are assessed independently.
+
+| Stage | Inclusive dates relative to quarter-end |
+|---|---|
+| Normal self-evaluation deadline | Day ?30 (submission compliance milestone) |
+| Begin review and record discussion | Days ?29 through ?16 (14 days) |
+| Counterremarks, reviewer responses and final approval | Days ?15 through ?2 (14 days) |
+| Closeout | Days ?1 and 0. Late reviews can still finish before the cycle closes at the end of day 0 |
+
+Authors can start, edit, and submit during the full fiscal cycle. The
+server records a submission after day ?30 as late, retaining the original
+deadline and an immutable submission timestamp. Late reviews can complete
+all remaining steps through the last day without administrative intervention.
+The assigned reviewer records the assessment and a completed discussion or
+a reasoned waiver. The author then records counterremarks or acknowledges
+the assessment, even if ratings did not change. Fresh reviewer ratings or
+a revised discussion require a new author response before final approval.
+Final approval locks the review immediately.
+
+After quarter-end, incomplete records retain their workflow state, show as
+overdue, and require a scoped, audited phase exception before further action.
+An extension preserves the original compliance deadline. SkillPool never
+automatically submits or finalizes a review.
+
+New fiscal records use `FY2026-Q3`-style keys to preserve the meaning of
+historical calendar-year keys. The existing API accepts `calendar: "fiscal"`
+for fiscal drafts. The Performance workspace sends it for automatic periods.
+Existing calendar-year and post-project records keep their original deadlines,
+manual-cycle behavior, template, and audit history.
+
+While the equivalent fiscal quarter is active, new April–June and
+July–September recurring reviews use fiscal Q1 and Q2, respectively.
+A manually reopened calendar-year period can be used for historical backfill
+after the equivalent fiscal quarter closes, provided neither key already has
+an original review for the same track and subject or overall project.
+January–March legacy Q1 remains distinct from fiscal Q4, which records a full
+fiscal year. Calendar-year annual, fiscal annual, assignment contribution,
+and post-project reviews retain their separate identities. This comparison
+uses cycle identity rather than project-clipped evidence dates. Creation
+checks both equivalent keys under a transaction-scoped lock; the existing
+unique index continues to protect duplicate requests with the same key.
+Previously recorded reviews and their history are preserved.
 
 ## Review and scoring
 
@@ -54,7 +110,9 @@ of that same evaluation.
 4. The reviewer records the final decision. The evaluation is locked, with the
    final score and timestamp written atomically. A reviewer can start an
    amendment with a reason. It goes through a fresh author and reviewer cycle
-   and links back to the unchanged original.
+   and links back to the unchanged original for legacy and post-project evaluations.
+   Fiscal windows support corrections before approval. A post-lock fiscal amendment
+   workflow has not been introduced.
 
 | Rating | Behavioral anchor |
 |---:|---|
@@ -79,7 +137,39 @@ from estimates and consider what the evaluated person could control.
 
 ## Administration and API
 
-In **Performance administration**, select a year and quarter or a post-project
+Reviewer designations are prospective defaults. Individual designations apply
+to recurring employee and manager-track reviews. Project designations apply
+to recurring and post-completion overall project reviews. Each applies to
+all periods for its subject. A designation does not change the reviewer on
+an existing evaluation.
+
+Migration 014 records every new designation and actual replacement in
+`ppr_reviewer_designation_history`. Events include the scope of the
+designation, target ID, original and replacement reviewer IDs, administrator,
+timestamp, and action. Repeating the active reviewer is a no-op. The change
+and its history commit together. Existing designations are preserved without
+synthetic history. Their first recorded replacement captures the previous
+reviewer. Reassignment on an existing evaluation still uses that evaluation's
+own audit log.
+
+Administrators can read designation history at
+`GET /performance/administration/individuals/{subject_id}/reviewer-history`
+or `GET /performance/administration/projects/{project_id}/reviewer-history`.
+Results are newest first, accept `limit` (1–100, default 50) and `before_id`,
+and return `events` and `next_before_id`. The response contains designation
+metadata only. Apply migration 014 before using the designation write or
+history endpoints. Existing evaluation views and active designation lookup
+remain available during that rollout.
+
+In **Performance administration**, an administrator can extend one phase for
+an existing, unfinished fiscal evaluation. Enter the evaluation ID, phase,
+new deadline, and reason. The extension may reopen an expired phase for that
+evaluation only. The audit event records the actor, time, reason, original
+deadline, previous deadline, and revised deadline. Self-approval is forbidden.
+An extension cannot grant reviewer access or unlock a finalized evaluation.
+A phase exception requires an existing review. A new fiscal review can be created late through quarter-end without an exception.
+
+For a legacy cycle, select a calendar year and quarter or a post-project
 cycle by project ID. Enter a reason and choose **Open cycle** or **Close cycle**.
 Historical cycles require the same explicit approval and reason as current cycles.
 An open post-project cycle still requires a recorded eligible assignment or

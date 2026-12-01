@@ -45,6 +45,22 @@ async function open(browser, [role, path, title], [width, height], colorScheme) 
     if (url.pathname === "/skills/me") return send(skills);
     if (url.pathname === "/certifications/me") return send(certifications);
     if (url.pathname === "/projects/me") return send(experience);
+    if (url.pathname === "/performance/options") return send({
+      today: "2026-12-10", tracks: ["employee"], admin: role === "admin", projects: [],
+      assignments: [], quarterly_assignments: [], employment_warning: null,
+      periods: [{ key: "FY2026-Q3", calendar: "fiscal", year: 2026, quarter: 3, individual: true, individual_tracks: ["employee"], project_ids: [],
+        closes_on: "2026-12-31", submission_deadline: "2026-12-01" }],
+    });
+    if (url.pathname === "/performance") return send([{
+      id: 51, track: "employee", period_key: "FY2026-Q3", subject_name: "Demo Administrator", status: "SUBMITTED", mine: true, late: true,
+    }]);
+    if (url.pathname === "/performance/51") return send({
+      id: 51, track: "employee", period_key: "FY2026-Q3", subject_name: "Demo Administrator", status: "SUBMITTED", mine: true,
+      period_start: "2026-10-01", period_end: "2026-12-31", version: 2, can_review: false, criteria: [],
+      reviewer_name: "Demo Manager", reviewer_authority: "reporting_manager", final_score: null, audit: [],
+      today: "2026-12-10", schedule: { closure: ["2026-12-30", "2026-12-31"] },
+      in_window_actions: ["begin_review"], submission: { late: true, original_deadline: "2026-12-01", submitted_at: "2026-12-10T04:00:00Z" },
+    });
     if (url.pathname === "/administration/accounts" && request.method() === "GET") {
       const page = Number(url.searchParams.get("page") ?? 1);
       const limit = Number(url.searchParams.get("limit") ?? 10);
@@ -130,6 +146,22 @@ test("shared workspace responsive and navigation acceptance", { timeout: 180_000
       assert.deepEqual(requests.filter(([method]) => method === "POST").map(([, path]) => path), [
         "/administration/accounts/import/preview", "/administration/accounts/import/confirm", "/administration/accounts",
       ]);
+      assert.equal(await page.getByRole("link", { name: "Manager workspace" }).count(), 0);
+      await page.goto(base + "/manager");
+      await page.waitForURL(base + "/dashboard");
+      await page.getByRole("heading", { name: "Welcome back, Demo Administrator" }).waitFor();
+      assert.equal(requests.some(([, path]) => path === "/manager/projects"), false);
+      await page.getByRole("link", { name: "Performance" }).click();
+      await page.getByLabel("Review period").selectOption("FY2026-Q3");
+      assert.ok(await page.getByRole("button", { name: "Start draft" }).isEnabled());
+      await page.getByText(/in 21 days.*Submissions are recorded as late/).waitFor();
+      await page.getByRole("button", { name: /Submitted late.*#51/ }).click();
+      await page.getByText(/Original deadline 2026-12-01/).waitFor();
+      await page.getByText("Next: Assigned reviewer assesses the submission.").waitFor();
+      await page.getByText("Performance administration", { exact: true }).click();
+      await page.getByRole("heading", { name: "Fiscal deadline exception" }).waitFor();
+      await page.getByRole("link", { name: "Administration" }).click();
+      await page.getByRole("heading", { name: views[0][2] }).waitFor();
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
 

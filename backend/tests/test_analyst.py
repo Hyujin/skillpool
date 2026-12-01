@@ -623,7 +623,7 @@ def test_analysis_api_auth_valid_output_and_no_database_transaction(analyst_api,
     assert response.json()['status']=='available'
     with engine.connect() as c:assert c.scalar(text('select version from projects where id=:id'),{'id':project})==1
     with engine.begin() as c:c.execute(text("UPDATE employees SET role='admin' WHERE id=:id"),{'id':owner})
-    assert client.post(path,headers=headers(owner),json=payload).json()['status']=='available'
+    assert client.post(path,headers=headers(owner),json=payload).status_code==403
 
 
 @pytest.mark.parametrize('failure',['timeout','connection','json','invented'])

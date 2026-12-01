@@ -30,7 +30,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
   const current = sections.find(item => item.id === search.get("section")) ?? sections[0];
   const { id: section, label } = current;
   const overview = section === "overview";
-  const canManage = ["manager", "admin"].includes(employee.role.toLowerCase());
+  const canManage = employee.role.toLowerCase() === "manager";
 
   return (
     <WorkspaceShell employee={employee} workspace="Employee workspace" home={{ to: sectionPath("overview") }} navigationLabel="Employee sections"

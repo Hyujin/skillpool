@@ -72,7 +72,7 @@ def thread_invitation(db: Session, actor: Employee, invitation_id: int, *, lock:
         )
     """
     row = execute_chat(db, sql + (" FOR UPDATE OF i" if lock else ""), {
-        "id": invitation_id, "actor": actor.id, "can_manage": actor.role.lower() in {"manager", "admin"},
+        "id": invitation_id, "actor": actor.id, "can_manage": actor.role.lower() == "manager",
     }).one_or_none()
     if row is None:
         raise HTTPException(404, "Invitation not found.")

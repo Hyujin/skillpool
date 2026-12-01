@@ -205,7 +205,6 @@ export default function AccountAdministration({ employee, onLogout }: { employee
         { label: "Bulk account import", icon: "upload", active: tab === "bulk-accounts", action: () => selectTab("bulk-accounts") },
       ] },
       { label: "Workspaces", items: [
-        { label: "Manager workspace", icon: "work", to: "/manager" },
         { label: "My employee profile", icon: "person", to: "/dashboard" },
       ] },
     ]}>

@@ -30,8 +30,9 @@ import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAcces
 
 import { accountInactive, API_BASE_URL, SESSION_ENDED } from "./api/authFetch";
 
-const canManage = (employee: Employee) => ["manager", "admin"].includes(employee.role.toLowerCase());
-const homePath = (employee: Employee) => canManage(employee) ? "/manager" : "/dashboard";
+const canManage = (employee: Employee) => employee.role.toLowerCase() === "manager";
+const homePath = (employee: Employee) => employee.role.toLowerCase() === "admin" ? "/administration"
+  : canManage(employee) ? "/manager" : "/dashboard";
 
 // [START] AUTH-001: Define authentication types
 export interface Employee {

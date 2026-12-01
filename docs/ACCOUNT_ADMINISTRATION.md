@@ -1,6 +1,6 @@
 # Account administration
 
-An active administrator can open **Administration** from the Manager workspace.
+An active Systems Administrator lands in **Administration** after signing in and can switch to their Employee Workspace. Manager Workspace and manager APIs require the separately assigned Project Manager role.
 The account list supports name/email search and paging. It distinguishes
 pending activation, active, and inactive accounts. The application supports
 employee, manager, and administrator provisioning. Existing HR reference data

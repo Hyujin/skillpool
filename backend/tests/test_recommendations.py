@@ -324,7 +324,7 @@ def test_api_authorization_versions_privacy_and_no_writes(client,db_session,api_
     db_session.execute(text("UPDATE employee_profiles SET mobile_number='CHANGED-PRIVATE' WHERE employee_id=:id"),{'id':employee.id})
     assert client.post(path,headers=headers(owner),json=body).json()['workforce_fingerprint']==fingerprint
     owner.role='admin';db_session.flush()
-    assert client.post(path,headers=headers(owner),json=body).status_code==200
+    assert client.post(path,headers=headers(owner),json=body).status_code==403
 
 
 def test_api_saves_role_skills_and_matches_each_role(client, db_session, api_project):

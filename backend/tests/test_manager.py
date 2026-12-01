@@ -207,7 +207,7 @@ def test_supported_roles_keep_employee_access(client, accounts, role, db_session
     headers, employee = accounts[0]
     employee.role = role
     db_session.flush()
-    assert client.get("/manager/projects", headers=headers).status_code == 200
+    assert client.get("/manager/projects", headers=headers).status_code == (200 if role.lower() == "manager" else 403)
     assert client.get("/auth/me", headers=headers).json()["id"] == employee.id
     assert client.get("/skills/me", headers=headers).status_code == 200
 
@@ -309,8 +309,8 @@ def test_admin_cannot_update_another_managers_project(client, accounts, brief, d
     headers, admin = accounts[1]
     admin.role = "admin"
     db_session.flush()
-    assert client.get("/manager/projects", headers=headers).json() == []
-    assert client.put(f'/manager/projects/{created["id"]}', headers=headers, json={**brief, "version": 1}).status_code == 404
+    assert client.get("/manager/projects", headers=headers).status_code == 403
+    assert client.put(f'/manager/projects/{created["id"]}', headers=headers, json={**brief, "version": 1}).status_code == 403
 
 
 def test_failed_create_rolls_back_project_and_brief(client, accounts, brief, db_session, monkeypatch):
@@ -635,3 +635,14 @@ def test_create_projection_failure_leaves_no_partial_records(client, accounts, b
     with pytest.raises(RuntimeError,match='Create projection failure'):
         client.post('/manager/projects',headers=accounts[0][0],json=brief)
     assert projection_snapshot(db_session)==before
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/manager/projects/1/staffing-progress"),
+    ("GET", "/manager/projects/1/assignments"),
+    ("POST", "/manager/projects/1/recommendations"),
+    ("GET", "/manager/workforce-calendar"),
+    ("GET", "/manager/workforce-analytics"),
+])
+def test_system_administrator_cannot_use_manager_resource_endpoints(client, administrator_headers, method, path):
+    assert client.request(method, path, headers=administrator_headers).status_code == 403

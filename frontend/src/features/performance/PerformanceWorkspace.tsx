@@ -9,11 +9,17 @@ type Assessment = { criteria: Record<string, { rating?: Rating; evidence?: strin
 type Summary = {
   id: number; track: Track; period_key: string; period_start: string; period_end: string;
   subject_name: string; project_name: string | null; status: string; mine: boolean;
-  final_score: string | number | null; supersedes_id: number | null;
+  final_score: string | number | null; supersedes_id: number | null; late?: boolean | null;
 };
 type Evaluation = Summary & {
   version: number; can_review: boolean; criteria: Criterion[]; reviewer_name: string;
   annual_wait_until: string | null;
+  overdue?: boolean;
+  today?: string;
+  submission_deadline?: string | null;
+  submission?: { late: boolean; original_deadline: string; submitted_at: string } | null;
+  schedule?: Record<string, [string, string]> | null;
+  in_window_actions?: string[] | null;
   reviewer_authority: string; self_assessment: Assessment | null;
   review: { ratings: Record<string, Rating>; reasons: Record<string, string>; comments: string; development?: string } | null;
   response: string | null; final_decision: string | null;
@@ -26,7 +32,9 @@ type Options = {
   today: string; tracks: Track[]; admin: boolean;
   projects: { id: number; name: string; post_project: boolean }[];
   assignments: { id: number; name: string }[];
-  periods: { key: string; year: number; quarter: number; individual: boolean; project_ids: number[] }[];
+  quarterly_assignments?: { id: number; name: string }[];
+  periods: { key: string; calendar?: "fiscal"; year: number; quarter: number; individual: boolean; individual_tracks?: Track[]; project_ids: number[];
+    closes_on?: string; submission_deadline?: string }[];
   employment_warning: string | null;
 };
 type Cycle = { cycle_key: string; is_open: boolean; reason: string; occurred_at: string; actor_id: number };
@@ -52,12 +60,24 @@ const reviewerAuthorityLabels: Record<string, string> = {
   line_manager: "Line manager",
   area_head: "Area Head of Delivery",
 };
-const periodName = (key: string) => key.endsWith("-Q4") ? `${key.slice(0, 4)} annual (Q4)`
-  : key.includes("-Q") ? key : "Post-project";
+const periodName = (key: string) => {
+  if (key.startsWith("FY")) {
+    const [year, quarter, assignment] = key.split("-");
+    return `${year} ${quarter === "Q4" ? "annual (Q4)" : quarter}${assignment ? " ? Project contribution" : ""}`;
+  }
+  return key.endsWith("-Q4") ? `${key.slice(0, 4)} annual (Q4)` : key.includes("-Q") ? key : "Post-project";
+};
 const outcome = (rating: Rating | undefined) => rating === null ? "Not applicable" : rating ?? "Unrated";
 const inputRating = (value: string) => value === "na" ? null : Number(value);
 const ratingValue = (value: Rating | undefined) => value === null ? "na" : value === undefined || value === 0 ? "" : String(value);
 const note = (value: string) => value.trim() || undefined;
+const daysUntil = (today: string, end: string) => (Date.parse(end) - Date.parse(today)) / 86_400_000;
+function closureMessage(today: string, end: string) {
+  const days = daysUntil(today, end);
+  if (days < 0) return `Cycle closed on ${end} (Asia/Manila).`;
+  if (days === 0) return "Cycle closes today (Asia/Manila).";
+  return `Cycle closes on ${end} (Asia/Manila), in ${days} ${days === 1 ? "day" : "days"}.`;
+}
 
 function ScoreSelect({ label, value, onChange, required }: {
   label: string; value: Rating | undefined; required?: boolean; onChange: (value: Rating) => void;
@@ -81,18 +101,21 @@ function StartForm({ options, submit, busy }: {
   const [periodKey, setPeriodKey] = useState("");
   const [projectId, setProjectId] = useState("");
   const post = mode === "post";
+  const quarterlyAssignment = mode === "assignment";
   const periods = options.periods.filter(item => track === "project"
-    ? item.project_ids.includes(Number(projectId)) : item.individual);
+    ? item.project_ids.includes(Number(projectId))
+    : quarterlyAssignment ? item.calendar === "fiscal" : (item.individual_tracks?.includes(track) ?? item.individual));
   const selectedPeriod = periods.find(item => item.key === periodKey);
   const choices = track === "project" ? options.projects.filter(item => post
-    ? item.post_project : options.periods.some(period => period.project_ids.includes(item.id))) : options.assignments;
-  const validSource = !(track === "project" || post) || choices.some(item => item.id === Number(projectId));
+    ? item.post_project : options.periods.some(period => period.project_ids.includes(item.id)))
+    : quarterlyAssignment ? options.quarterly_assignments ?? [] : options.assignments;
+  const validSource = !(track === "project" || post || quarterlyAssignment) || choices.some(item => item.id === Number(projectId));
   function start(event: FormEvent) {
     event.preventDefault();
     if (!validSource || (!post && !selectedPeriod)) return;
-    submit({ track, post_project: post, ...(!post && { year: selectedPeriod?.year, quarter: selectedPeriod?.quarter }),
+    submit({ track, post_project: post, ...(!post && { year: selectedPeriod?.year, quarter: selectedPeriod?.quarter, calendar: selectedPeriod?.calendar }),
       ...(track === "project" && { project_id: Number(projectId) }),
-      ...(track === "employee" && post && { assignment_id: Number(projectId) }) });
+      ...(track === "employee" && (post || quarterlyAssignment) && { assignment_id: Number(projectId) }) });
   }
   return <form className="performance-form" onSubmit={start}>
     <h3>Start evaluation</h3>
@@ -102,9 +125,9 @@ function StartForm({ options, submit, busy }: {
       }}>{options.tracks.map(item => <option key={item} value={item}>{title(item)}</option>)}</select></label>
       {track !== "manager" && <label>Review type<select value={mode} onChange={event => {
         setMode(event.target.value); setProjectId("");
-      }}><option value="recurring">Quarterly or annual</option><option value="post">Post-project</option></select></label>}
-      {(track === "project" || post) && <label>{track === "project" ? "Project" : "Completed assignment"}
-        <select aria-label={track === "project" ? "Project" : "Completed assignment"} required
+      }}><option value="recurring">Quarterly or annual</option>{track === "employee" && <option value="assignment">Quarterly project contribution</option>}<option value="post">Post-project</option></select></label>}
+      {(track === "project" || post || quarterlyAssignment) && <label>{track === "project" ? "Project" : quarterlyAssignment ? "Project assignment" : "Completed assignment"}
+        <select aria-label={track === "project" ? "Project" : quarterlyAssignment ? "Project assignment" : "Completed assignment"} required
           value={projectId} onChange={event => setProjectId(event.target.value)}>
           <option value="">Select</option>
           {choices.map(item => (
@@ -117,14 +140,19 @@ function StartForm({ options, submit, busy }: {
         {periods.map(item => <option key={item.key} value={item.key}>{periodName(item.key)}</option>)}
       </select></label>}
     </div>
-    {!post && track !== "project" && options.employment_warning && <p>{options.employment_warning} Contact your administrator.</p>}
+    {!post && !quarterlyAssignment && track !== "project" && options.employment_warning && <p>{options.employment_warning} Contact your administrator.</p>}
     {!post && !periods.length && (track !== "project" || validSource) && <p>No open review periods are available for this track.</p>}
-    {(post || track === "project") && !choices.length && <p>No eligible {track === "project" ? "projects" : "completed assignments"} have an open review cycle.</p>}
+    {selectedPeriod?.closes_on && <p>{closureMessage(options.today, selectedPeriod.closes_on)}
+      {selectedPeriod.submission_deadline && options.today > selectedPeriod.submission_deadline &&
+        " Submissions are recorded as late."}</p>}
+    {(post || quarterlyAssignment || track === "project") && !choices.length && <p>No eligible {track === "project" ? "projects" : quarterlyAssignment ? "project assignments" : "completed assignments"} have an open review cycle.</p>}
     <button type="submit" disabled={busy || !validSource || (!post && !selectedPeriod)}>Start draft</button>
   </form>;
 }
 
-function DiscussionForm({ track, submit, busy }: { track: Track; submit: (action: string, extra: object) => void; busy: boolean }) {
+function DiscussionForm({ track, submit, busy, late }: {
+  track: Track; submit: (action: string, extra: object) => void; busy: boolean; late: boolean;
+}) {
   const [kind, setKind] = useState(track === "project" ? "consultation" : "in_person");
   const [at, setAt] = useState("");
   const [completed, setCompleted] = useState(false);
@@ -137,8 +165,9 @@ function DiscussionForm({ track, submit, busy }: { track: Track; submit: (action
   }}>
     <h3>{track === "project" ? "Line Manager consultation" : "One-on-one discussion"}</h3>
     <div className="performance-fields">
-      {track === "employee" && <label>Discussion type<select value={kind} onChange={event => setKind(event.target.value)}>
-        <option value="in_person">In person</option><option value="external_video">External video</option>
+      {(track === "employee" || late) && <label>Discussion type<select value={kind} onChange={event => setKind(event.target.value)}>
+        {track === "project" ? <option value="consultation">Consultation</option>
+          : <><option value="in_person">In person</option><option value="external_video">External video</option></>}
         <option value="exception">No one-on-one meeting required</option>
       </select></label>}
       {kind !== "exception" && <label>Meeting time (your local time)<input type="datetime-local" value={at}
@@ -165,16 +194,40 @@ function EvaluationForm({ record, submit, busy }: {
   const [development, setDevelopment] = useState((record.mine ? record.self_assessment?.development : record.review?.development) ?? "");
   const [editingReview, setEditingReview] = useState(false);
   const [message, setMessage] = useState("");
-  const author = record.mine && record.status === "DRAFT";
-  const reviewer = record.can_review && (record.status === "UNDER_REVIEW" || (record.status === "FINAL_REVIEW" && editingReview));
+  const available = (action: string) => record.in_window_actions?.includes(action) ?? true;
+  const late = record.submission?.late ?? false;
+  const needsCounterremarks = late && record.track !== "manager" && !record.response;
+  const discussed = record.discussion?.completed || record.discussion?.kind === "exception";
+  const canRespond = record.mine && available("respond") && (needsCounterremarks
+    ? discussed && ["ADJUSTMENT_PENDING_RESPONSE", "FINAL_REVIEW"].includes(record.status)
+    : record.status === "ADJUSTMENT_PENDING_RESPONSE");
+  const author = record.mine && record.status === "DRAFT" && available("save");
+  const reviewer = record.can_review && available("review") && (record.status === "UNDER_REVIEW" || (record.status === "FINAL_REVIEW" && editingReview));
   const self = record.self_assessment;
   const requireComments = author || reviewer;
   const assessment = () => ({ criteria, comments, development: note(development) });
   return <article className="performance-detail" aria-busy={busy}>
     <h3>{record.project_name ?? record.subject_name} · {periodName(record.period_key)}</h3>
     <p>{record.period_start} to {record.period_end} · {title(record.status)}</p>
+    {late && record.submission && <p><strong>Submitted late.</strong> Original deadline {record.submission.original_deadline}.
+      {" Submitted "}{new Date(record.submission.submitted_at).toLocaleString(undefined, { timeZone: "Asia/Manila" })} (Asia/Manila).</p>}
+    {record.today && record.schedule?.closure && record.status !== "FINALIZED_LOCKED" &&
+      <p>{closureMessage(record.today, record.schedule.closure[1])}</p>}
+    {author && record.today && record.submission_deadline && record.today > record.submission_deadline &&
+      <p>The original submission deadline was {record.submission_deadline}. Submitting now will be recorded as late.</p>}
+    {late && record.status !== "FINALIZED_LOCKED" && <p>{
+      record.status === "DRAFT" ? "Next: Submit the revised self-assessment."
+        : !record.review ? "Next: Assigned reviewer assesses the submission."
+          : record.track !== "manager" && !discussed ? "Next: Record the required discussion or waiver."
+            : needsCounterremarks ? "Next: The author records counterremarks or acknowledges the review."
+              : "Next: The assigned reviewer records final approval."
+    }</p>}
     <p>{reviewerAuthorityLabels[record.reviewer_authority] ?? title(record.reviewer_authority)} · {record.reviewer_name}</p>
-    {record.period_key.endsWith("-Q4") &&
+    {record.schedule && <details><summary>Fiscal review schedule</summary><ul>{Object.entries(record.schedule).map(([phase, [start, end]]) =>
+      <li key={phase}>{title(phase)} ? {start} to {end}</li>)}</ul></details>}
+    {record.overdue && <p>This evaluation is overdue and remains unfinished.</p>}
+    {record.schedule && !record.in_window_actions?.length && record.status !== "FINALIZED_LOCKED" && <p>No scheduled review actions are open for this evaluation.</p>}
+    {!record.schedule && record.period_key.endsWith("-Q4") &&
       <p>Assess the full review year using documented work and prior quarterly evidence. Use the applicable project period for a partial-year project.</p>}
     {record.annual_wait_until && <p>Annual submission and finalization open after {record.annual_wait_until}, unless a performance administrator approves an exception.</p>}
     {record.supersedes_id && <p>Amendment to evaluation #{record.supersedes_id}</p>}
@@ -226,28 +279,30 @@ function EvaluationForm({ record, submit, busy }: {
     {record.track === "employee" && !record.discussion && !author && <p>No discussion has been recorded.</p>}
     {record.response && <p>Author response · {record.response}</p>}
     {record.final_decision && <p>Final decision · {record.final_decision}</p>}
-    {record.can_review && record.track !== "manager" &&
+    {record.can_review && available("discussion") && record.track !== "manager" &&
       ["UNDER_REVIEW", "ADJUSTMENT_PENDING_RESPONSE", "FINAL_REVIEW"].includes(record.status) &&
-      <DiscussionForm track={record.track} submit={submit} busy={busy} />}
-    {record.can_review && record.status === "SUBMITTED" &&
+      <DiscussionForm track={record.track} submit={submit} busy={busy} late={late} />}
+    {record.can_review && available("begin_review") && record.status === "SUBMITTED" &&
       <button type="button" disabled={busy} onClick={() => submit("begin_review")}>Begin review</button>}
-    {((record.mine && record.status === "ADJUSTMENT_PENDING_RESPONSE") ||
+    {(canRespond ||
       (record.can_review && ["SUBMITTED", "UNDER_REVIEW", "FINAL_REVIEW", "FINALIZED_LOCKED"].includes(record.status))) && <div className="performance-form">
       <label>Comments for the next action<textarea disabled={busy} maxLength={4000} value={message}
         onChange={event => setMessage(event.target.value)} /></label>
       <div className="performance-actions">
-        {record.mine && record.status === "ADJUSTMENT_PENDING_RESPONSE" &&
-          <button type="button" disabled={busy || !note(message)} onClick={() => submit("respond", { note: message })}>Respond to adjustments</button>}
-        {record.can_review && ["SUBMITTED", "UNDER_REVIEW"].includes(record.status) &&
+        {canRespond &&
+          <button type="button" disabled={busy || !note(message)} onClick={() => submit("respond", { note: message })}>
+            {late ? "Record counterremarks or acknowledgment" : "Respond to adjustments"}
+          </button>}
+        {record.can_review && available("return") && ["SUBMITTED", "UNDER_REVIEW"].includes(record.status) &&
           <button type="button" disabled={busy || !note(message)} onClick={() => submit("return", { note: message })}>Return for revision</button>}
-        {record.can_review && record.status === "FINAL_REVIEW" &&
-          <button type="button" disabled={busy || !note(message) || editingReview || Boolean(record.annual_wait_until)}
+        {record.can_review && available("finalize") && record.status === "FINAL_REVIEW" &&
+          <button type="button" disabled={busy || !note(message) || editingReview || Boolean(record.annual_wait_until) || needsCounterremarks}
             onClick={() => submit("finalize", { note: message })}>Finalize and lock</button>}
-        {record.can_review && record.status === "FINAL_REVIEW" &&
+        {record.can_review && available("review") && record.status === "FINAL_REVIEW" &&
           <button type="button" disabled={busy} onClick={() => setEditingReview(value => !value)}>
             {editingReview ? "Cancel rating revision" : "Revise reviewer ratings"}
           </button>}
-        {record.can_review && record.status === "FINALIZED_LOCKED" &&
+        {record.can_review && available("amend") && record.status === "FINALIZED_LOCKED" &&
           <button type="button" disabled={busy || !note(message)} onClick={() => submit("amend", { note: message })}>Start amendment</button>}
       </div>
     </div>}
@@ -279,6 +334,10 @@ function CycleAdministration({ today, busy, run, notify, refreshOptions }: {
   const [cycles, setCycles] = useState<Cycle[]>();
   const [evaluation, setEvaluation] = useState("");
   const [exception, setException] = useState("");
+  const [phase, setPhase] = useState("self_evaluation");
+  const [until, setUntil] = useState("");
+  const [fiscalId, setFiscalId] = useState("");
+  const [fiscalReason, setFiscalReason] = useState("");
   const loadCycles = async () => setCycles(await request<Cycle[]>("/administration/cycles"));
   const key = scope === "recurring" ? `${year}-Q${quarter}` : `project-${project}`;
   const isOpen = cycles?.some(cycle => cycle.cycle_key === key && cycle.is_open);
@@ -298,8 +357,8 @@ function CycleAdministration({ today, busy, run, notify, refreshOptions }: {
   }
   return <>
     <form className="performance-form" onSubmit={event => event.preventDefault()}>
-      <h3>Review cycles</h3>
-      <p>Opening a cycle permits new drafts. Closing it preserves access to existing reviews.</p>
+      <h3>Legacy and post-project review cycles</h3>
+      <p>Fiscal quarters open automatically. These controls apply to legacy and post-project cycles.</p>
       <label>Cycle type<select value={scope} onChange={event => setScope(event.target.value)}>
         <option value="recurring">Quarterly or annual</option><option value="project">Post-project</option>
       </select></label>
@@ -332,6 +391,25 @@ function CycleAdministration({ today, busy, run, notify, refreshOptions }: {
       <label>Annual evaluation ID<input required type="number" min={1} value={evaluation} onChange={event => setEvaluation(event.target.value)} /></label>
       <label>Exception reason<textarea required maxLength={4000} value={exception} onChange={event => setException(event.target.value)} /></label>
       <button type="submit" disabled={busy || !note(exception)}>Approve early annual review</button>
+    </form>
+    <form className="performance-form" onSubmit={event => {
+      event.preventDefault();
+      void run(async () => {
+        await request(`/administration/evaluations/${Number(fiscalId)}/fiscal-deadline-exception`, "POST",
+          { phase, until, reason: fiscalReason });
+        setFiscalReason("");
+        notify("Fiscal deadline exception recorded.");
+      });
+    }}>
+      <h3>Fiscal deadline exception</h3>
+      <label>Fiscal evaluation ID<input required type="number" min={1} value={fiscalId} onChange={event => setFiscalId(event.target.value)} /></label>
+      <label>Review phase<select value={phase} onChange={event => setPhase(event.target.value)}>
+        <option value="self_evaluation">Self-evaluation</option><option value="discussion">Discussion</option>
+        <option value="counterremarks">Counterremarks and approval</option>
+      </select></label>
+      <label>Revised deadline<input required type="date" min={today} value={until} onChange={event => setUntil(event.target.value)} /></label>
+      <label>Fiscal exception reason<textarea required maxLength={4000} value={fiscalReason} onChange={event => setFiscalReason(event.target.value)} /></label>
+      <button type="submit" disabled={busy || !note(fiscalReason)}>Extend deadline</button>
     </form>
   </>;
 }
@@ -489,7 +567,7 @@ export default function PerformanceWorkspace() {
         {summaries.filter(item => item.mine === mine).length ? <ul>
           {summaries.filter(item => item.mine === mine).map(item => <li key={item.id}>
             <button type="button" disabled={busy} onClick={() => void run(() => open(item.id))}>
-              {item.project_name ?? item.subject_name} · {periodName(item.period_key)} · {title(item.status)} · #{item.id}
+              {item.project_name ?? item.subject_name} · {periodName(item.period_key)} · {title(item.status)}{item.late ? " · Submitted late" : ""} · #{item.id}
             </button>
           </li>)}
         </ul> : <p>{mine ? "No evaluations yet." : "No assigned reviews."}</p>}
