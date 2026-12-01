@@ -345,15 +345,15 @@ export function AccountActivation({ children }: { children?: ReactNode }) {
     } catch (failure) { setError(getError(failure)); }
     finally { setBusy(false); }
   }
-  return <main className="login-page"><section className="login-card">
-    {children}<h1>Activate account</h1>
+  return <main className="login-page"><section className="login-card activation-card" aria-labelledby="activation-heading">
+    {children}<h1 id="activation-heading">Activate account</h1>
     {done ? <p role="status">Password set. You can sign in when your account is active.</p> : <form onSubmit={activate}>
       <label>Activation code<input name="code" required autoComplete="off" spellCheck={false} /></label>
       <label>New password<input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label>
       <label>Confirm password<input name="confirmation" type="password" required autoComplete="new-password" /></label>
       {error && <p role="alert">{error}</p>}
-      <button disabled={busy}>Set password</button>
+      <button className="login-submit" type="submit" disabled={busy}>Set password</button>
     </form>}
-    <Link to="/login">Go to sign in</Link>
+    <Link className="activation-sign-in" to="/login">Go to sign in</Link>
   </section></main>;
 }

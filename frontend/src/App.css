@@ -115,6 +115,40 @@
 .login-activation-link:hover { background: var(--blue-subtle); }
 .login-activation small { font-size: 12px; }
 
+.login-card.activation-card {
+  max-width: 490px;
+  padding: clamp(20px, 6vw, 36px);
+}
+
+.activation-card form { gap: 16px; }
+.activation-card form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.activation-card form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font: inherit;
+}
+
+.activation-card form [role="alert"] {
+  margin: 0;
+  text-align: start;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.activation-card .login-submit { margin-top: 0; }
+.activation-sign-in {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin-top: 12px;
+  color: var(--blue-text);
+}
 
 /* [START] DASH-002: Employee dashboard styles */
 

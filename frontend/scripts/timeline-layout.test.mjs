@@ -9,6 +9,101 @@ async function capture(page, name) {
   if (directory) await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
 }
 
+async function checkAuthenticationFields(page, count) {
+  const geometry = await page.locator(".login-card form").evaluate(form => {
+    const rect = element => {
+      const { top, bottom, left, right, width } = element.getBoundingClientRect();
+      return { top, bottom, left, right, width };
+    };
+    const fields = Array.from(form.querySelectorAll("label"), label => {
+      const text = Array.from(label.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return { label: rect(range), input: rect(label.control) };
+    });
+    return { fields, form: rect(form), overflow: document.documentElement.scrollWidth > innerWidth };
+  });
+  assert.equal(geometry.fields.length, count);
+  assert.equal(geometry.overflow, false);
+  let previousBottom = geometry.form.top;
+  for (const { label, input } of geometry.fields) {
+    assert.ok(previousBottom <= label.top, "Fields must not overlap");
+    assert.ok(label.bottom < input.top, "Each label must appear above its input");
+    assert.ok(Math.abs(input.left - geometry.form.left) < 1 && Math.abs(input.right - geometry.form.right) < 1,
+      "Inputs must share the full form width");
+    previousBottom = input.bottom;
+  }
+}
+
+test("Activation fields remain aligned and preserve validation and submission", async () => {
+  const channel = process.env.SCREENSHOT_BROWSER_CHANNEL ?? "chrome";
+  const browser = await chromium.launch(channel === "chromium" ? {} : { channel });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    const origin = "http://skillpool.test";
+    const submissions = [];
+    await page.route(origin + "/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      return route.fulfill({ path: path.startsWith("/assets/") ? "./dist" + path : "./dist/index.html" });
+    });
+    await page.route("http://127.0.0.1:8000/auth/activate", route => {
+      assert.equal(route.request().method(), "POST");
+      const payload = route.request().postDataJSON();
+      submissions.push(payload);
+      return payload.token === "accepted-fixture" ? route.fulfill({ status: 204 })
+        : route.fulfill({ status: 422, json: { detail: "Invalid activation code." } });
+    });
+    await page.goto(origin + "/activate");
+    const card = page.getByRole("region", { name: "Activate account" });
+    const theme = page.getByLabel("Color theme");
+    for (const width of [1200, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const preference of ["light", "dark"]) {
+        await theme.selectOption(preference);
+        await checkAuthenticationFields(page, 3);
+        const bounds = await card.boundingBox();
+        assert.ok(Math.abs(bounds.x + bounds.width / 2 - width / 2) < 1);
+        assert.equal(bounds.width, Math.min(width - 32, 490));
+        await capture(page, `activate-${preference}-${width}`);
+      }
+    }
+    await theme.focus();
+    for (const name of ["Activation code", "New password", "Confirm password"]) {
+      await page.keyboard.press("Tab");
+      assert.ok(await page.getByLabel(name, { exact: true }).evaluate(node => node.matches(":focus-visible")));
+    }
+    const code = page.getByLabel("Activation code");
+    const password = page.getByLabel("New password");
+    const confirmation = page.getByLabel("Confirm password");
+    const submit = page.getByRole("button", { name: "Set password" });
+    assert.equal(await password.getAttribute("minlength"), "12");
+    assert.equal(await password.getAttribute("maxlength"), "128");
+    await code.fill("invalid-fixture");
+    await password.fill("Fixture password 2026");
+    await confirmation.fill("Different fixture password");
+    await submit.click();
+    await page.getByRole("alert").getByText("Passwords must match.").waitFor();
+    assert.equal(submissions.length, 0);
+    await confirmation.fill("Fixture password 2026");
+    await submit.click();
+    await page.getByRole("alert").getByText("Invalid activation code.").waitFor();
+    await checkAuthenticationFields(page, 3);
+    await code.fill("  accepted-fixture  ");
+    await submit.click();
+    await page.getByRole("status").getByText(/Password set/).waitFor();
+    assert.deepEqual(submissions, [
+      { token: "invalid-fixture", password: "Fixture password 2026" },
+      { token: "accepted-fixture", password: "Fixture password 2026" },
+    ]);
+    assert.equal(await submit.count(), 0);
+    await page.getByRole("link", { name: "Go to sign in" }).click();
+    await page.waitForURL(origin + "/login");
+    await checkAuthenticationFields(page, 2);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Planning views keep sticky labels and stay within a narrow viewport", async () => {
   const channel = process.env.SCREENSHOT_BROWSER_CHANNEL ?? "chrome";
   const browser = await chromium.launch(channel === "chromium" ? {} : { channel });
@@ -190,6 +285,7 @@ test("Blue navigation and orange accents remain readable across themes and width
       if (viewportFit) assert.equal(layout.pageHeight, layout.viewportHeight);
     }
     async function checkLoginActions() {
+      await checkAuthenticationFields(page, 2);
       const signIn = page.getByRole("button", { name: "Sign In", exact: true });
       const activate = page.getByRole("link", { name: "Activate your account" });
       const divider = page.getByText("New to SkillPool?", { exact: true });
