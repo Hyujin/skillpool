@@ -34,6 +34,9 @@ The ORM in `backend/app/shared/models.py` primarily defines columns and foreign 
 
 `AnalystChat` requests an asynchronous overview per evidence identity, then submits manager turns. `conversation.turn` validates the current evidence, resolves intent and rechecks authorization and snapshot identity before returning. Aggregate blocker and sourcing answers are rendered directly. Other analyzed turns call the typed `AIService` with pseudonymous evidence and a structured output contract. The AI module owns provider transport, timeouts, concurrency, and parsing. The manager module checks selected references and renders facts. `refinements.propose` constrains model output to recognized operations. `apply_refinement` requires confirmation and compares baseline and revised ranking on one snapshot. These operations are read-only. Dependencies flow from manager to AI.
 
+The [HR Workspace roadmap](../HR_WORKSPACE_ROADMAP.md) defines proposed
+Stages 11–14 and their boundaries with existing identity, staffing and PPR.
+
 ## Configuration and deployment
 
 Compose defines only PostgreSQL 17 with a named persistent volume and loopback host port 5433. Legacy resource names are intentional. Uvicorn and Vite run separately on loopback 8000 and 5173. Vite development requests use a same-origin /api proxy to FastAPI. Separate or built deployments use VITE_API_BASE_URL and exact backend origins via SKILLPOOL_CORS_TRUSTED_ORIGINS. See [deployment guidance](../DEPLOYMENT.md). Runtime uploads live under backend/app/modules/files/uploads and require private persistent storage alongside PostgreSQL. `.env.example` documents PostgreSQL and JWT settings by name. No values from the local environment were collected. The local Ollama process is external to Compose. The backend targets loopback port 11434, fixed model `gemma3:4b`, and structured output with no cloud fallback.

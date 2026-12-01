@@ -43,22 +43,32 @@ discard. See the linked workflow for exact scope and access.
 
 ### Individual Performance Evaluation
 
-- Authorized managers conduct quarterly employee reviews and post-project reviews of each employee's contribution.
-- Managers score technical contribution, quality of work, collaboration, reliability, and delivery. They record written feedback and retain finalized reviews in the employee's evaluation history.
+- Assigned reviewers assess quarterly and annual employee reviews. The responsible Project Manager reviews post-project employee contributions.
+- Reviewers score applicable criteria, record written feedback, and retain finalized reviews in the employee's evaluation history.
 - Employees can view their own finalized reviews. Drafts and access to other employees' reviews are restricted by role and review permissions.
 
 ### Project Performance Evaluation
 
-- Authorized managers record an overall project score after completion, assessing delivery against scope, schedule, quality, objectives, and outcomes.
-- Managers document their assessment and lessons learned. Finalized evaluations are retained in the project's evaluation history.
+- Project Managers author overall project evaluations for eligible periods or after completion. The assigned Area Head of Delivery reviews the project assessment.
+- The workflow records the assessment and its history. Finalized evaluations remain available according to their permissions.
 
 Individual reviews and project evaluations have separate scores and historical records. Neither score automatically determines or substitutes for the other.
 
 See [Stage 10 performance evaluations](PERFORMANCE_EVALUATIONS.md) for the
-workflow, reviewer authorities, manager reviews, annual Q4 periods, and
+workflow, reviewer authorities, manager reviews, fiscal and legacy periods, and
 scoring rules.
+
+## Stages 11–14 — HR Workspace
+
+Planned stages cover HR Foundation & Employee Lifecycle, HR Operations &
+Employee Services, Compensation, Benefits & Payroll Readiness, and Strategic
+HR Management & Workforce Intelligence. See the [HR Workspace roadmap](HR_WORKSPACE_ROADMAP.md)
+for scope, dependencies, workflows and acceptance gates.
 
 ## Future Roadmap Items
 
-- **SkillPool HR interface.** A dedicated interface for authorized HR staff to manage employee records and HR workflows within SkillPool.
 - **SkillPull ATS integration.** A separate integration with the SkillPull applicant tracking system to support recruitment and hiring handoffs.
+- **Full payroll and advanced HR capabilities.** Payroll processing, statutory
+  calculations, payslips, banking/accounting integrations, advanced learning
+  management and advanced AI-assisted HR recommendations are deferred beyond
+  Stages 11–14.
