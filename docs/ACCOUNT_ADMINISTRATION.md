@@ -99,6 +99,9 @@ assignments. Each account still requires its own activation.
 ## API
 
 - `GET /administration/accounts?q=&after=&limit=` lists accounts without hashes or codes.
+- Use `page` in place of `after` for numbered pages. The response includes the
+  actual page and the total matching accounts. The workspace defaults to 10
+  accounts per page, with 25 and 50 also available.
 - `POST /administration/accounts` creates a pending account and returns its initial activation code.
 - `POST /administration/accounts/{id}/activation` renews a pending code.
 - `GET /administration/accounts/import/template` and `GET /administration/accounts/synthetic?count=` download CSV files.

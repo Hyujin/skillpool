@@ -12,8 +12,31 @@ type Row = { row: number; email: string; status: string; message: string; full_n
 type Counts = { valid: number; invalid: number; conflict: number };
 type Preview = { rows: Row[]; counts: Counts; confirmation: string };
 type ImportResult = { rows: Row[]; created: number; skipped: number; activations: Activation[] };
-type Page = { accounts: Account[]; next_after: number | null; synthetic_enabled: boolean };
+type Page = { accounts: Account[]; page: number; total: number; synthetic_enabled: boolean };
 const base = "/administration/accounts";
+const tabs = [
+  { id: "accounts", label: "Accounts" },
+  { id: "create-account", label: "Create account" },
+  { id: "bulk-accounts", label: "Bulk import" },
+] as const;
+type Tab = typeof tabs[number]["id"];
+
+function AccountPagination({ page, pageCount, change }: {
+  page: number; pageCount: number; change: (page: number) => void;
+}) {
+  const pages = pageCount <= 7 ? Array.from({ length: pageCount }, (_, index) => index + 1)
+    : [...new Set([1, Math.min(Math.max(2, page - 1), pageCount - 3), Math.max(3, Math.min(page, pageCount - 2)),
+      Math.max(4, Math.min(page + 1, pageCount - 1)), pageCount])];
+  return <nav className="account-actions account-pagination" aria-label="Account pages">
+    <button type="button" disabled={page <= 1} onClick={() => change(page - 1)}>Previous</button>
+    {pages.map((number, index) => <span key={number}>
+      {index > 0 && number - pages[index - 1] > 1 && <span className="account-page-gap" aria-hidden="true">…</span>}
+      <button type="button" aria-label={`Page ${number}`} aria-current={number === page ? "page" : undefined}
+        onClick={() => change(number)}>{number}</button>
+    </span>)}
+    <button type="button" disabled={page >= pageCount} onClick={() => change(page + 1)}>Next</button>
+  </nav>;
+}
 
 function getError(error: unknown) {
   return error instanceof Error ? error.message : "Account request failed.";
@@ -56,7 +79,7 @@ function downloadActivations(activations: Activation[]) {
 function ImportRows({ rows }: { rows: Row[] }) {
   const [page, setPage] = useState(0);
   return <>
-    <div className="account-table"><table>
+    <div className="account-table" role="region" aria-label="Account directory results" tabIndex={0}><table>
       <caption>Import rows</caption>
       <thead><tr><th scope="col">Row</th><th scope="col">Name or email</th><th scope="col">Role</th><th scope="col">Result</th></tr></thead>
       <tbody>{rows.slice(page * 25, (page + 1) * 25).map((row, index) => (
@@ -74,32 +97,50 @@ function ImportRows({ rows }: { rows: Row[] }) {
 export default function AccountAdministration({ onLogout }: { onLogout: () => void }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
-  const [pages, setPages] = useState([0]);
-  const [result, setResult] = useState<Page>();
-  const [listError, setListError] = useState("");
+  const [tab, setTab] = useState<Tab>("accounts");
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [listing, setListing] = useState<{ key: string; data?: Page; error?: string }>();
+  const [syntheticEnabled, setSyntheticEnabled] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [role, setRole] = useState<Role>("employee");
-  const [issued, setIssued] = useState<Activation>();
+  const [issued, setIssued] = useState<{ tab: Tab; activation: Activation }>();
+  const [showCode, setShowCode] = useState(false);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<Preview>();
   const [imported, setImported] = useState<ImportResult>();
   const [count, setCount] = useState("100");
   const [busy, setBusy] = useState(false);
+  const [feedbackTab, setFeedbackTab] = useState<Tab>("accounts");
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
-  const after = pages.at(-1) ?? 0;
+  const query = `?q=${encodeURIComponent(filter)}&page=${page}&limit=${limit}`;
+  const listKey = `${query}:${refresh}`;
+  const result = listing?.key === listKey ? listing.data : undefined;
+  const listError = listing?.key === listKey ? listing.error : undefined;
+  const pageCount = result ? Math.max(1, Math.ceil(result.total / limit)) : 1;
+
+  function selectTab(nextTab: Tab) {
+    if (nextTab !== tab) setShowCode(false);
+    setTab(nextTab);
+  }
 
   useEffect(() => {
+    if (tab !== "accounts" && tab !== "bulk-accounts") return;
     const controller = new AbortController();
-    void request<Page>(`?q=${encodeURIComponent(filter)}&after=${after}`, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) { setResult(data); setListError(""); } })
-      .catch(error => { if (!controller.signal.aborted) setListError(getError(error)); });
+    void request<Page>(query, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) {
+        setListing({ key: listKey, data });
+        setSyntheticEnabled(data.synthetic_enabled);
+      } })
+      .catch(error => { if (!controller.signal.aborted) setListing({ key: listKey, error: getError(error) }); });
     return () => controller.abort();
-  }, [filter, after, refresh]);
+  }, [query, listKey, tab]);
 
   async function run(operation: () => Promise<void>) {
     setBusy(true);
     setFailure("");
+    setFeedbackTab(tab);
     setNotice("");
     try { await operation(); }
     catch (error) { setFailure(getError(error)); }
@@ -115,7 +156,8 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
       const created = await request<Activation>("", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ full_name: fields.get("name"), email: fields.get("email"), role,
           is_active: fields.has("active"), confirm_administrator: fields.has("confirm") }) });
-      setIssued(created);
+      setIssued({ tab: "create-account", activation: created });
+      setShowCode(true);
       setNotice("Account created. Share the activation code privately.");
       form.reset();
       setRole("employee");
@@ -148,6 +190,13 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
     void run(async () => saveFile(await (await check(await authFetch(base + path))).blob(), name));
   }
 
+  const activation = issued?.tab === tab ? issued.activation : undefined;
+  const credential = activation && (showCode ? <div className="account-credential">
+    <label>Activation code for {activation.email}<input readOnly value={activation.activation_token} /></label>
+    <button type="button" onClick={() => downloadActivations([activation])}>Download activation code</button>
+    <button type="button" onClick={() => setShowCode(false)}>Hide code</button>
+  </div> : <button type="button" onClick={() => setShowCode(true)}>Show activation code</button>);
+
   return <main className="account-administration">
     <header className="account-actions">
       <WorkspaceBrand context="Administration" />
@@ -156,41 +205,65 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
       <button type="button" onClick={onLogout}>Sign Out</button>
     </header>
     <h1>Account administration</h1>
-    {failure && <p role="alert">{failure}</p>}
-    {notice && <p role="status">{notice}</p>}
-    <section className="account-panel" aria-labelledby="accounts">
-      <h2 id="accounts">Accounts</h2>
-      <form className="account-actions" onSubmit={event => {
+    <div role="tablist" aria-label="Administration sections" className="account-actions account-tabs">
+      {tabs.map(({ id, label }, index) => <button key={id} type="button" role="tab" id={`account-tab-${id}`}
+        aria-controls={id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+        onClick={() => selectTab(id)}
+        onKeyDown={event => {
+          const last = tabs.length - 1;
+          const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+            : event.key === "ArrowLeft" ? (index + last) % tabs.length
+              : event.key === "Home" ? 0 : event.key === "End" ? last : undefined;
+          if (next === undefined) return;
+          event.preventDefault();
+          const nextTab = tabs[next].id;
+          selectTab(nextTab);
+          document.getElementById(`account-tab-${nextTab}`)?.focus();
+        }}>{label}</button>)}
+    </div>
+    {feedbackTab === tab && failure && <p className="account-feedback" role="alert">{failure}</p>}
+    {feedbackTab === tab && notice && <p className="account-feedback" role="status">{notice}</p>}
+    <section id="accounts" className="account-panel" role="tabpanel" aria-labelledby="account-tab-accounts" hidden={tab !== "accounts"}>
+      <form className="account-actions account-toolbar" onSubmit={event => {
         event.preventDefault();
         setFilter(search.trim());
-        setPages([0]);
+        setPage(1);
       }}>
         <label>Search accounts<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <button>Search</button>
+        <button type="submit">Search</button>
+        <label>Accounts per page<select aria-label="Accounts per page" value={limit} onChange={event => {
+          setLimit(Number(event.target.value)); setPage(1);
+        }}>
+          {[10, 25, 50].map(size => <option key={size} value={size}>{size}</option>)}
+        </select></label>
       </form>
       {listError && <p role="alert">{listError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry list</button></p>}
       {!result && !listError && <p role="status">Loading accounts…</p>}
-      {result && <div className="account-table"><table>
+      {result && <>
+        <div className="account-table"><table>
         <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th></tr></thead>
         <tbody>{result.accounts.map(account => <tr key={account.id}>
           <td>{account.full_name}</td><td>{account.email}</td><td>{account.role}</td>
-          <td>{account.pending_activation ? <>
-            Pending activation <button type="button" disabled={busy} onClick={() => void run(async () => {
-              setIssued(await request<Activation>(`/${account.id}/activation`, { method: "POST" }));
+          <td><div className="account-row-status">{account.pending_activation ? <>
+            <span className="account-badge">Pending activation</span><button type="button" disabled={busy} onClick={() => void run(async () => {
+              const activation = await request<Activation>(`/${account.id}/activation`, { method: "POST" });
+              setIssued({ tab: "accounts", activation });
+              setShowCode(true);
               setNotice("New activation code issued. The previous code is invalid.");
             })}>Renew code</button>
-          </> : account.is_active ? "Active" : "Inactive"}</td>
+          </> : <span className="account-badge" data-active={account.is_active}>{account.is_active ? "Active" : "Inactive"}</span>}</div></td>
         </tr>)}</tbody>
-      </table>{result.accounts.length === 0 && <p>No matching accounts.</p>}</div>}
-      <div className="account-actions">
-        <button type="button" disabled={pages.length < 2} onClick={() => setPages(value => value.slice(0, -1))}>Previous accounts</button>
-        <button type="button" disabled={result?.next_after == null} onClick={() => {
-          if (result?.next_after != null) setPages(value => [...value, result.next_after!]);
-        }}>Next accounts</button>
-      </div>
+        </table>{result.accounts.length === 0 && <p>No matching accounts.</p>}</div>
+        <div className="account-list-footer">
+        <p role="status">{result.accounts.length ? `Showing ${(result.page - 1) * limit + 1}–${(result.page - 1) * limit + result.accounts.length} of ${result.total} accounts`
+          : `Showing 0 of ${result.total} accounts`}</p>
+          <AccountPagination page={result.page} pageCount={pageCount} change={setPage} />
+        </div>
+      </>}
+      {tab === "accounts" && credential}
     </section>
-    <section className="account-panel" aria-labelledby="create-account">
-      <h2 id="create-account">Create account</h2>
+    <section id="create-account" className="account-panel" role="tabpanel" aria-labelledby="account-tab-create-account" hidden={tab !== "create-account"}>
+      <h2>Create account</h2>
       <form onSubmit={create}>
         <div className="account-fields">
           <label>Full name<input name="name" required maxLength={150} /></label>
@@ -201,28 +274,24 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
         </div>
         <label className="account-check"><input name="active" type="checkbox" defaultChecked /> Enable sign-in after activation</label>
         {role === "admin" && <label className="account-check"><input name="confirm" type="checkbox" required /> Grant administrator access</label>}
-        <button disabled={busy}>Create account</button>
+        <button className="account-primary" type="submit" disabled={busy}>Create account</button>
       </form>
-      {issued && <div className="account-credential">
-        <label>Activation code for {issued.email}<input readOnly value={issued.activation_token} /></label>
-        <button type="button" onClick={() => downloadActivations([issued])}>Download activation code</button>
-        <button type="button" onClick={() => setIssued(undefined)}>Hide code</button>
-      </div>}
+      {tab === "create-account" && credential}
     </section>
-    <section className="account-panel" aria-labelledby="bulk-accounts">
-      <h2 id="bulk-accounts">Import accounts</h2>
+    <section id="bulk-accounts" className="account-panel" role="tabpanel" aria-labelledby="account-tab-bulk-accounts" hidden={tab !== "bulk-accounts"}>
+      <h2>Import accounts</h2>
       <p>Preview a CSV or XLSX file before confirming. Activation codes expire after 48 hours. Share them privately.</p>
-      <div className="account-actions">
+      <div className="account-actions account-import-actions">
         <button type="button" disabled={busy} onClick={() => downloadFrom("/import/template", "skillpool-accounts-template.csv")}>Download template</button>
         <label>Account file<input type="file" accept=".csv,.xlsx" disabled={busy} onChange={event => {
           setFile(event.target.files?.[0]); setPreview(undefined); setImported(undefined);
         }} /></label>
-        <button type="button" disabled={!file || busy} onClick={() => processFile(false)}>Preview import</button>
+        <button className="account-primary" type="button" disabled={!file || busy} onClick={() => processFile(false)}>Preview import</button>
       </div>
       {preview && <>
         <p role="status">{preview.counts.valid} valid, {preview.counts.invalid} invalid, {preview.counts.conflict} conflicts.</p>
         <ImportRows key={preview.confirmation} rows={preview.rows} />
-        <button type="button" disabled={!preview.counts.valid || busy} onClick={() => processFile(true)}>Confirm import of {preview.counts.valid} accounts</button>
+        <button className="account-primary account-confirm" type="button" disabled={!preview.counts.valid || busy} onClick={() => processFile(true)}>Confirm import of {preview.counts.valid} {preview.counts.valid === 1 ? "account" : "accounts"}</button>
       </>}
       {imported && <>
         <ImportRows key="import-results" rows={imported.rows} />
@@ -234,17 +303,17 @@ export default function AccountAdministration({ onLogout }: { onLogout: () => vo
           <button type="button" onClick={() => setImported(undefined)}>Clear import results</button>
         </div>
       </>}
-    </section>
-    {result?.synthetic_enabled && <section className="account-panel">
-      <h2>Synthetic development data</h2>
+    {syntheticEnabled && <section className="account-synthetic">
+      <h3>Synthetic development data</h3>
       <p>Download fictional employee identities, then preview and confirm the file using Import accounts.</p>
-      <div className="account-actions">
+      <div className="account-actions account-import-actions">
         <label>Synthetic employee count<select value={count} onChange={event => setCount(event.target.value)}>
           <option>100</option><option>250</option><option>500</option>
         </select></label>
         <button type="button" disabled={busy} onClick={() => downloadFrom(`/synthetic?count=${count}`, "skillpool-synthetic-accounts.csv")}>Generate synthetic CSV</button>
       </div>
     </section>}
+    </section>
   </main>;
 }
 

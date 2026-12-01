@@ -73,13 +73,20 @@ test("administrator provisions, imports, and activates accounts through the live
     await admin.unroute(api + "/auth/me");
     await admin.getByRole("button", { name: "Retry", exact: true }).click();
     await admin.getByRole("heading", { name: "Account administration" }).waitFor();
+    assert.equal(await admin.getByRole("tab", { name: "Accounts" }).getAttribute("aria-selected"), "true");
+    await admin.getByText("Showing 1–1 of 1 accounts", { exact: true }).waitFor();
     for (const theme of ["light", "dark"]) {
       await admin.getByLabel("Color theme").selectOption(theme);
       for (const width of [1200, 390]) {
         await admin.setViewportSize({ width, height: 850 });
-        assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth), width);
+        for (const section of ["Accounts", "Create account", "Bulk import"]) {
+          await admin.getByRole("tab", { name: section, exact: true }).click();
+          assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth), width);
+        }
       }
     }
+    await admin.getByRole("tab", { name: "Accounts" }).click();
+    await admin.getByRole("tab", { name: "Accounts" }).press("ArrowRight");
     for (const [role, destination] of [["employee", "/dashboard"], ["manager", "/manager"]]) {
       const email = role === "employee" ? "ren\u00e9e@example.com" : "batch1-manager@example.com";
       await admin.getByLabel("Full name").fill(`Browser ${role}`);
@@ -88,7 +95,14 @@ test("administrator provisions, imports, and activates accounts through the live
       await admin.getByRole("button", { name: "Create account" }).click();
       const code = admin.getByLabel(`Activation code for ${email}`);
       await code.waitFor();
-      await activate(await code.inputValue(), email, destination);
+      const token = await code.inputValue();
+      await admin.getByRole("tab", { name: "Accounts" }).click();
+      assert.equal(await code.count(), 0);
+      await admin.getByRole("tab", { name: "Create account" }).click();
+      assert.equal(await code.count(), 0);
+      await admin.getByRole("button", { name: "Show activation code" }).click();
+      assert.equal(await code.inputValue(), token);
+      await activate(token, email, destination);
     }
     const storageBlocked = await page();
     await storageBlocked.addInitScript(() => {
@@ -105,17 +119,45 @@ test("administrator provisions, imports, and activates accounts through the live
     await storageBlocked.reload();
     await storageBlocked.waitForURL(ui + "/login");
     await storageBlocked.context().close();
+    await admin.getByRole("tab", { name: "Bulk import" }).click();
+    const rows = Array.from({ length: 49 }, (_, i) => `Bulk browser employee ${i},bulk${i}@example.com,employee`);
     await admin.getByLabel("Account file").setInputFiles({ name: "test.csv", mimeType: "text/csv",
-      buffer: Buffer.from("full_name,email,role\nBulk browser employee,bulk@example.com,employee\nInvalid User,invalid@example.com,hr\n") });
+      buffer: Buffer.from(["full_name,email,role", ...rows, "Invalid User,invalid@example.com,hr"].join("\n")) });
     await admin.getByRole("button", { name: "Preview import" }).click();
-    await admin.getByText("1 valid, 1 invalid, 0 conflicts.").waitFor();
-    await admin.getByRole("button", { name: "Confirm import of 1 accounts" }).click();
-    await admin.getByText("1 created, 1 skipped.").waitFor();
+    await admin.getByText("49 valid, 1 invalid, 0 conflicts.").waitFor();
+    await admin.getByRole("tab", { name: "Accounts" }).click();
+    await admin.getByText("Showing 1–3 of 3 accounts", { exact: true }).waitFor();
+    await admin.getByRole("tab", { name: "Bulk import" }).click();
+    await admin.getByRole("button", { name: "Confirm import of 49 accounts" }).click();
+    await admin.getByText("49 created, 1 skipped.").waitFor();
     for (const label of ["Download error report", "Download activation codes", "Generate synthetic CSV"]) {
       const download = admin.waitForEvent("download");
       await admin.getByRole("button", { name: label, exact: true }).click();
       assert.match((await download).suggestedFilename(), /\.csv$/);
     }
+    await admin.getByRole("tab", { name: "Accounts" }).click();
+    await admin.getByText("Showing 1–10 of 52 accounts", { exact: true }).waitFor();
+    assert.ok(await admin.getByRole("button", { name: "Previous", exact: true }).isDisabled());
+    await admin.getByRole("button", { name: "Page 6", exact: true }).click();
+    await admin.getByText("Showing 51–52 of 52 accounts", { exact: true }).waitFor();
+    assert.ok(await admin.getByRole("button", { name: "Next", exact: true }).isDisabled());
+    await admin.getByRole("button", { name: "Previous", exact: true }).click();
+    await admin.getByText("Showing 41–50 of 52 accounts", { exact: true }).waitFor();
+    const pageSize = admin.getByLabel("Accounts per page");
+    await pageSize.selectOption("25");
+    await admin.getByText("Showing 1–25 of 52 accounts", { exact: true }).waitFor();
+    await admin.getByRole("button", { name: "Next", exact: true }).click();
+    await admin.getByText("Showing 26–50 of 52 accounts", { exact: true }).waitFor();
+    await pageSize.selectOption("50");
+    await admin.getByText("Showing 1–50 of 52 accounts", { exact: true }).waitFor();
+    await admin.getByRole("button", { name: "Next", exact: true }).click();
+    await admin.getByText("Showing 51–52 of 52 accounts", { exact: true }).waitFor();
+    await admin.getByLabel("Search accounts").fill("bulk");
+    await admin.getByRole("button", { name: "Search", exact: true }).click();
+    await admin.getByText("Showing 1–49 of 49 accounts", { exact: true }).waitFor();
+    await admin.getByLabel("Search accounts").fill("no-match");
+    await admin.getByRole("button", { name: "Search", exact: true }).click();
+    await admin.getByText("Showing 0 of 0 accounts", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }

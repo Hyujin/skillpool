@@ -98,6 +98,22 @@ def test_manual_authorization_validation_and_activation(client, db_session, admi
     assert malformed.status_code == 422 and "zz!p" not in malformed.text
 
 
+def test_numbered_account_pages_return_filtered_total(client, db_session, administrator_headers):
+    for index in range(12):
+        account(db_session, "employee", f"numbered-{index:02}@example.com")
+    first = client.get(BASE + "?q=numbered-&page=1&limit=10", headers=administrator_headers)
+    last = client.get(BASE + "?q=numbered-&page=10&limit=10", headers=administrator_headers)
+    assert first.status_code == last.status_code == 200
+    assert (first.json()["page"], first.json()["total"], len(first.json()["accounts"])) == (1, 12, 10)
+    assert (last.json()["page"], last.json()["total"], len(last.json()["accounts"])) == (2, 12, 2)
+    assert first.json()["accounts"][-1]["id"] < last.json()["accounts"][0]["id"]
+    empty = client.get(BASE + "?q=missing-fixture&page=2&limit=10", headers=administrator_headers).json()
+    assert (empty["page"], empty["total"], empty["accounts"]) == (1, 0, [])
+    legacy = client.get(BASE + "?q=numbered-&limit=10", headers=administrator_headers).json()
+    assert legacy["next_after"] == first.json()["accounts"][-1]["id"]
+    assert client.get(BASE + "?page=1&limit=10").status_code == 401
+
+
 def workbook(formula=False):
     out = BytesIO()
     ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"

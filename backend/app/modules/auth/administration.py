@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -28,13 +28,22 @@ router = APIRouter(prefix="/administration/accounts", tags=["Account administrat
 def list_accounts(response: Response, q: str = Query("", max_length=150),
                   after: int = Query(0, ge=0, le=2147483647),
                   limit: int = Query(25, ge=1, le=100),
+                  page: int | None = Query(None, ge=1, le=2147483647),
                   db: Session = Depends(get_db), _: Employee = Depends(require_administrator)):
     response.headers["Cache-Control"] = "no-store"
     query = select(Employee.id, Employee.full_name, Employee.email, Employee.role, Employee.is_active,
                    (Employee.hashed_password == PENDING_PASSWORD).label("pending_activation"))
-    accounts = db.execute(query.where(Employee.id > after, or_(
+    match = or_(
         Employee.full_name.icontains(q, autoescape=True), Employee.email.icontains(q, autoescape=True),
-    )).order_by(Employee.id).limit(limit + 1)).mappings().all()
+    )
+    query = query.where(match).order_by(Employee.id)
+    if page is not None:
+        total = db.scalar(select(func.count()).select_from(Employee).where(match))
+        page = min(page, max(1, (total + limit - 1) // limit))
+        accounts = db.execute(query.offset((page - 1) * limit).limit(limit)).mappings().all()
+        return {"accounts": [dict(row) for row in accounts], "page": page, "total": total,
+                "synthetic_enabled": development_enabled()}
+    accounts = db.execute(query.where(Employee.id > after).limit(limit + 1)).mappings().all()
     return {"accounts": [dict(row) for row in accounts[:limit]],
             "next_after": accounts[limit - 1]["id"] if len(accounts) > limit else None,
             "synthetic_enabled": development_enabled()}
