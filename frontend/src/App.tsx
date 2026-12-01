@@ -329,7 +329,9 @@ function Portal() {
         path="/dashboard"
         element={
           employee ? (
-            <Dashboard employee={employee} onLogout={handleLogout} />
+            <Dashboard employee={employee} onLogout={handleLogout} onProfileNameSaved={full_name =>
+              setEmployee(current => current?.id === employee.id ? { ...current, full_name } : current)
+            } />
           ) : (
             <Navigate to="/login" replace />
           )

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -15,11 +15,16 @@ const assignment = {
   assignment_status: "ACTIVE", allocation_percent: 60,
 };
 const reported = { ...assignment, project_id: 2, assignment_id: 2, name: "Portfolio Project", source: "employee" };
-const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+const profile = {
+  full_name: employee.full_name, work_email: employee.email, phone_number: null, city: "Makati",
+  province: null, country: null, residential_address: null, professional_summary: null,
+};
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
 beforeEach(() => {
   request.mockReset().mockImplementation(async path => {
     if (path === "/projects/me") return json([assignment, reported]);
+    if (path === "/employees/me/profile") return json(profile);
     return json([]);
   });
 });
@@ -51,7 +56,7 @@ it("navigates between active sections without refetching or losing overview data
   expect(request).toHaveBeenCalledTimes(initialRequests);
 });
 
-it("shows only supported profile actions and labels planned sections without sending requests", async () => {
+it("loads personal details through the existing profile link without adding unsupported navigation", async () => {
   const user = userEvent.setup();
   const logout = vi.fn();
   render(<MemoryRouter initialEntries={["/dashboard"]}><Dashboard employee={employee} onLogout={logout} /></MemoryRouter>);
@@ -60,13 +65,15 @@ it("shows only supported profile actions and labels planned sections without sen
   await user.click(screen.getByRole("link", { name: "Manage my profile" }));
   expect(screen.getByRole("heading", { name: "My Profile", level: 1 })).toBeVisible();
   expect(screen.getByText(employee.email)).toBeVisible();
-  expect(screen.getByText("Phone number")).toBeVisible();
-  expect(within(screen.getByRole("region", { name: "Personal details" })).getByText("Coming soon")).toBeVisible();
+  const details = screen.getByRole("region", { name: "Personal details" });
+  expect(await within(details).findByText("Makati")).toBeVisible();
+  expect(within(details).getByText("Phone number")).toBeVisible();
+  expect(within(details).queryByText("Coming soon")).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 
   expect(screen.queryByRole("link", { name: /Leave Management/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-  expect(request).toHaveBeenCalledTimes(initialRequests);
+  expect(request).toHaveBeenCalledTimes(initialRequests + 1);
   expect(screen.queryByRole("link", { name: "Manager workspace" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Sign Out" }));
   expect(logout).toHaveBeenCalledOnce();
@@ -199,4 +206,86 @@ it.each([
   expect(request).toHaveBeenCalledWith("/projects/me/assignment-changes/63/response", expect.objectContaining({
     method: "POST", body: JSON.stringify({ decision }),
   }));
+});
+
+it("edits, cancels, saves once and notifies the workspace of a changed name", async () => {
+  const user = userEvent.setup();
+  const onProfileNameSaved = vi.fn();
+  let resolveSave!: (response: Response) => void;
+  const save = new Promise<Response>(resolve => { resolveSave = resolve; });
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path, init) => init?.method === "PATCH" ? save : original(path, init));
+  render(<MemoryRouter initialEntries={["/dashboard?section=profile"]}>
+    <Dashboard employee={employee} onLogout={vi.fn()} onProfileNameSaved={onProfileNameSaved} />
+  </MemoryRouter>);
+  const edit = await screen.findByRole("button", { name: "Edit personal details" });
+  await user.click(edit);
+  const name = screen.getByRole("textbox", { name: "Full name" });
+  expect(name).toHaveFocus();
+  await user.clear(name);
+  await user.click(screen.getByRole("button", { name: "Save personal details" }));
+  expect(screen.getByText("Enter your full name.")).toBeVisible();
+  expect(name).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Edit personal details" }));
+  const restoredName = screen.getByRole("textbox", { name: "Full name" });
+  expect(restoredName).toHaveValue(employee.full_name);
+  await user.clear(restoredName);
+  await user.type(restoredName, "Updated Profile Name");
+  const saveButton = screen.getByRole("button", { name: "Save personal details" });
+  const form = saveButton.closest("form")!;
+  await user.click(saveButton);
+  fireEvent.submit(form);
+  expect(screen.getByRole("button", { name: /^Saving/ })).toBeDisabled();
+  const writes = request.mock.calls.filter(([, init]) => init?.method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0][1]?.body as string)).toEqual({ full_name: "Updated Profile Name" });
+  expect(screen.queryByRole("textbox", { name: "Work email" })).not.toBeInTheDocument();
+  resolveSave(json({ ...profile, full_name: "Updated Profile Name" }));
+  expect(await screen.findByText("Personal details saved.")).toBeVisible();
+  expect(onProfileNameSaved).toHaveBeenCalledWith("Updated Profile Name");
+});
+
+it("retains personal details after a failed save and displays server field errors", async () => {
+  const user = userEvent.setup();
+  const original = request.getMockImplementation()!;
+  const failures = [
+    json({ detail: "Service temporarily unavailable." }, 503),
+    json(null),
+    json({ detail: [{ loc: ["body", "phone_number"], msg: "Value error, Enter a valid phone number." }] }, 422),
+  ];
+  request.mockImplementation(async (path, init) => init?.method === "PATCH" ? failures.shift()! : original(path, init));
+  render(<MemoryRouter initialEntries={["/dashboard?section=profile"]}>
+    <Dashboard employee={employee} onLogout={vi.fn()} />
+  </MemoryRouter>);
+  await user.click(await screen.findByRole("button", { name: "Edit personal details" }));
+  const phone = screen.getByRole("textbox", { name: "Phone number" });
+  await user.type(phone, "Invalid number");
+  await user.click(screen.getByRole("button", { name: "Save personal details" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Service temporarily unavailable.");
+  expect(phone).toHaveValue("Invalid number");
+  await user.click(screen.getByRole("button", { name: "Save personal details" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The profile service returned an unexpected response.");
+  expect(phone).toHaveValue("Invalid number");
+  await user.click(screen.getByRole("button", { name: "Save personal details" }));
+  expect(await screen.findByText("Enter a valid phone number.")).toBeVisible();
+  expect(phone).toHaveAttribute("aria-invalid", "true");
+  expect(phone).toHaveValue("Invalid number");
+});
+
+it("provides loading and retry states for unavailable personal details", async () => {
+  const user = userEvent.setup();
+  const original = request.getMockImplementation()!;
+  let finish!: (response: Response) => void;
+  const result = new Promise<Response>(resolve => { finish = resolve; });
+  request.mockImplementation(async (path, init) => path === "/employees/me/profile" ? result : original(path, init));
+  render(<MemoryRouter initialEntries={["/dashboard?section=profile"]}>
+    <Dashboard employee={employee} onLogout={vi.fn()} />
+  </MemoryRouter>);
+  expect(screen.getByText(/Loading personal details/)).toBeVisible();
+  finish(json({ detail: "Profile schema unavailable." }, 503));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Profile schema unavailable.");
+  request.mockImplementation(original);
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Makati")).toBeVisible();
 });

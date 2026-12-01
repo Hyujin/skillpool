@@ -34,6 +34,7 @@ from app.modules.certifications.router import router as certifications_router
 from app.modules.files.router import router as files_router
 from app.modules.manager.router import router as manager_router
 from app.modules.performance import router as performance_router
+from app.modules.profile import router as profile_router
 # [END] APP-008
 
 
@@ -56,6 +57,7 @@ app.include_router(certifications_router)
 app.include_router(projects_router)
 app.include_router(manager_router)
 app.include_router(performance_router)
+app.include_router(profile_router)
 
 # [END] APP-002
 
@@ -76,7 +78,7 @@ app.add_middleware(
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    if (request.url.path.rstrip("/") in {"/auth/login", "/auth/activate"}
+    if (request.url.path.rstrip("/") in {"/auth/login", "/auth/activate", "/employees/me/profile"}
             or request.url.path.startswith("/administration/accounts")):
         return JSONResponse(status_code=422, content={"detail": [
             {key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()

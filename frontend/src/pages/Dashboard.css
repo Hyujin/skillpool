@@ -114,3 +114,43 @@
 .employee-assignment-changes summary { cursor: pointer; font-weight: 600; }
 .employee-assignment-changes ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .employee-assignment-changes li { padding-block: 8px; border-bottom: 1px solid var(--border); }
+
+.personal-details .dashboard-section-header { margin-bottom: 16px; }
+.personal-details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
+  margin: 0;
+}
+.personal-details-grid > div { min-width: 0; }
+.personal-details-wide { grid-column: 1 / -1; }
+.personal-details-grid :is(dt, label) { display: block; font-weight: 650; margin-bottom: 4px; }
+.personal-details-grid dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); }
+.personal-details :is(input, textarea) {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.personal-details textarea { resize: vertical; }
+.personal-details [aria-invalid="true"] { border-color: var(--danger-text); }
+.personal-details-error { color: var(--danger-text); }
+.personal-details-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.personal-details button {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--blue-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.personal-details button:hover:not(:disabled) { background: var(--blue-subtle); }
+.personal-details button[type="submit"] { background: var(--blue-solid); color: var(--on-solid); border-color: var(--blue-solid); }
+.personal-details button[type="submit"]:hover:not(:disabled) { background: var(--blue-hover); }
+.personal-details button:disabled { opacity: .6; cursor: not-allowed; }

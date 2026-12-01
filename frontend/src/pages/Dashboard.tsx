@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
 import EmployeeInvitationInbox from "../components/EmployeeInvitationInbox";
 import EmployeeProfile from "../components/EmployeeProfile";
+import PersonalDetails from "../components/PersonalDetails";
 import SkillsOverview from "../components/SkillsOverview";
 import CertificationsOverview from "../components/CertificationsOverview";
 import ProjectExperienceOverview from "../components/ProjectExperienceOverview";
@@ -24,7 +25,9 @@ type Section = (typeof sections)[number]["id"];
 const sectionPath = (section: Section) =>
   section === "overview" ? "/dashboard" : `/dashboard?section=${section}`;
 
-export default function Dashboard({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
+export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
+  employee: Employee; onLogout: () => void; onProfileNameSaved?: (name: string) => void;
+}) {
   const [search] = useSearchParams();
   const [assignmentRevision, setAssignmentRevision] = useState(0);
   const current = sections.find(item => item.id === search.get("section")) ?? sections[0];
@@ -62,20 +65,7 @@ export default function Dashboard({ employee, onLogout }: { employee: Employee; 
             <div hidden={!overview && section !== "profile"}>
               <EmployeeProfile employee={employee} managementPath={overview ? sectionPath("profile") : undefined} />
             </div>
-            <section className="dashboard-panel employee-planned" aria-labelledby="employee-personal-details" hidden={section !== "profile"}>
-              <div className="dashboard-section-header">
-                <h2 id="employee-personal-details">Personal details</h2>
-                <span className="dashboard-section-status">Coming soon</span>
-              </div>
-              <p>Self-service editing for personal details is planned.</p>
-              <ul>
-                <li>Full name and work email</li>
-                <li>Phone number</li>
-                <li>Current city, province, and country</li>
-                <li>Home or residential address</li>
-                <li>Professional summary</li>
-              </ul>
-            </section>
+            {section === "profile" && <PersonalDetails onNameSaved={onProfileNameSaved} />}
             <div className="employee-notices" hidden={!overview && section !== "inbox" && section !== "leave"}>
               <section className="dashboard-panel" aria-labelledby="employee-inbox" hidden={!overview}>
                 <div className="dashboard-section-header">

@@ -32,6 +32,11 @@ async function open(browser, [role, path, title], [width, height], colorScheme) 
     }
   });
   const requests = [];
+  const profile = {
+    full_name: "Demo " + ({ employee: "Employee", manager: "Manager", admin: "Administrator" })[role],
+    work_email: employee.email, phone_number: null, city: "Manila", province: null,
+    country: null, residential_address: null, professional_summary: null,
+  };
   await context.route("**/*", route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -39,7 +44,11 @@ async function open(browser, [role, path, title], [width, height], colorScheme) 
     if (url.origin !== api) return route.abort();
     const send = (data, status = 200) => route.fulfill({ status, json: data });
     requests.push([request.method(), url.pathname, url.search]);
-    if (url.pathname === "/auth/me") return send({ ...employee, full_name: "Demo " + ({employee: "Employee", manager: "Manager", admin: "Administrator"})[role], role });
+    if (url.pathname === "/auth/me") return send({ ...employee, full_name: profile.full_name, role });
+    if (url.pathname === "/employees/me/profile") {
+      if (request.method() === "PATCH") Object.assign(profile, request.postDataJSON());
+      return send(profile);
+    }
     if (url.pathname === "/manager/projects") return send([project]);
     if (url.pathname === "/skills") return send(catalog);
     if (url.pathname === "/skills/me") return send(skills);
@@ -213,8 +222,33 @@ test("shared workspace responsive and navigation acceptance", { timeout: 180_000
       await page.getByRole("button", { name: "Open navigation" }).click();
       await drawer.getByRole("link", { name: "My Profile" }).click();
       await drawer.waitFor({ state: "hidden" });
+      const details = page.getByRole("region", { name: "Personal details" });
+      await details.getByText("Manila").waitFor();
+      const edit = details.getByRole("button", { name: "Edit personal details" });
+      await edit.focus();
+      await page.keyboard.press("Enter");
+      const name = details.getByRole("textbox", { name: "Full name" });
+      await name.waitFor();
+      assert.equal(await name.evaluate(node => node === document.activeElement), true);
+      await name.fill("Renée Profile");
+      await details.getByRole("textbox", { name: "Professional summary" }).fill("A profile summary\nwith two lines.");
+      for (const [width, height] of [sizes[1], sizes[3]]) {
+        await page.setViewportSize({ width, height });
+        for (const theme of ["dark", "light"]) {
+          await page.getByLabel("Color theme").selectOption(theme);
+          assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+          await page.screenshot({ path: resolve(output, "profile-" + width + "x" + height + "-" + theme + ".png"),
+            animations: "disabled" });
+        }
+      }
+      await details.getByRole("button", { name: "Save personal details" }).click();
+      await details.getByText("Personal details saved.").waitFor();
+      await page.getByRole("heading", { name: "Renée Profile", exact: true }).waitFor();
       await page.reload();
       await page.getByRole("heading", { name: "My Profile", exact: true, level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "Renée Profile", exact: true }).waitFor();
+      await details.getByText(/A profile summary\s+with two lines/).waitFor();
       await page.goto(base + "/administration");
       await page.waitForURL(base + "/dashboard");
       assert.equal(mobile.requests.some(([, path]) => path === "/administration/accounts"), false);
