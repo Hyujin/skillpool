@@ -226,6 +226,8 @@ __marimo__/
 
 # Employee-uploaded files
 /backend/uploads/
+/backend/app/modules/files/uploads/
+/backend/tests/*.bak
 
 # Frontend dependencies and build output
 node_modules/
