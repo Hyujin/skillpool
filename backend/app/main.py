@@ -6,6 +6,9 @@ Description: FastAPI application entry point and router registration.
 
 # [START] APP-001: Initialize FastAPI application
 
+from os import getenv
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -64,12 +67,31 @@ app.include_router(profile_router)
 
 # [START] APP-003: Configure frontend CORS
 
+def trusted_frontend_origins():
+    origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    for value in getenv("SKILLPOOL_CORS_TRUSTED_ORIGINS", "").split(","):
+        origin = value.strip()
+        if not origin:
+            continue
+        try:
+            url = urlsplit(origin)
+            port = url.port
+            valid = (url.scheme in {"http", "https"} and url.hostname and url.username is None
+                     and (port is None or port > 0)
+                     and origin == f"{url.scheme}://{url.netloc}" and "*" not in origin
+                     and not any(character.isspace() for character in origin))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("SKILLPOOL_CORS_TRUSTED_ORIGINS must contain exact HTTP(S) origins.")
+        if origin not in origins:
+            origins.append(origin)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=trusted_frontend_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],

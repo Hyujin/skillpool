@@ -34,6 +34,17 @@ python -m venv backend/.venv
    Restart an existing backend started without reload after changing API schemas.
 4. From `frontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`.
 
+Vite forwards same-origin `/api/` requests to the local FastAPI listener at
+`127.0.0.1:8000`. For Dev Tunnels, forward the Vite port and, if Vite rejects
+the forwarded host, set `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to your exact
+tunnel hostname before starting Vite. The tunnel serves the frontend and
+proxied API together. Keep tunnel access restricted to intended users.
+
+For a separately hosted API, set `VITE_API_BASE_URL` in the frontend
+environment before starting Vite or building. Use an HTTPS API URL for an
+HTTPS frontend and configure `SKILLPOOL_CORS_TRUSTED_ORIGINS` with the exact
+frontend origin on FastAPI. Restart both processes after changing settings.
+
 The existing development database remains `teyvatcore` on `127.0.0.1:5433`.
 Users, credentials, volumes, and records are preserved. Compose resource names
 also remain compatible. Do not initialize, migrate, or reseed an existing

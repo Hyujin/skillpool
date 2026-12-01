@@ -6,8 +6,11 @@
  *   2026-11-10 | Initial creation | Add authenticated fetch helper | Eugene Cortes
  */
 
-export const API_BASE_URL = "http://127.0.0.1:8000";
 import { getAccessToken, clearAccessToken } from "../appIdentity";
+
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "");
+const useDevProxy = import.meta.env.DEV && import.meta.env.MODE !== "test";
+export const API_BASE_URL = configuredApiBase || (useDevProxy ? "/api" : "http://127.0.0.1:8000");
 export const SESSION_ENDED = "skillpool-session-ended";
 
 export async function accountInactive(response: Response) {
