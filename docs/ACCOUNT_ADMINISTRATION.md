@@ -15,7 +15,8 @@ confirmation. Bulk import supports employee and manager roles.
 ## Local administrator initialization
 
 Initialize a fresh database with the ORM baseline and the applicable ordered
-migrations through `013_account_activation.sql`. 013 depends on the
+migrations through 016 using the [installation sequence](../README.md#database-provisioning).
+Account activation migration 013 depends on the
 `employees` table and adds only `account_activations`. It creates no
 accounts and changes no existing credentials. Migration 003 remains optional
 for memory-mode installations. For a local upgrade, use the reviewed backup
@@ -47,7 +48,7 @@ across provisioning operations. An account starts pending with no usable
 password. Backend email validation accepts internationalized mailbox
 addresses consistently for provisioning, import, and sign-in.
 Share its individual code privately with the intended recipient.
-They open **Activate an account** from sign-in, paste the code, and choose a
+They open **Activate your account** from sign-in, paste the code, and choose a
 12–128 character password. The code expires in 48 hours. PostgreSQL stores
 only its digest and consumes it atomically with the password update.
 If the code is lost or expired, use **Renew code** on the pending account.

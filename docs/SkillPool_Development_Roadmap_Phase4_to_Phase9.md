@@ -2,31 +2,42 @@
 
 ## Stage 4 — Team Composition
 
-**Priority:** Next priority
-
-Allow managers to assemble a proposed team from recommended employees, validate collective skill coverage, and detect overlapping allocations. Keep proposals separate from actual assignments.
+Implemented candidate recommendations, manager-owned invitations, employee
+responses, invitation chat and staffing progress. Collective team proposal
+optimization remains future work. Invitations do not reserve capacity.
 
 ## Stage 5 — Assignment Management
 
-Let authorized managers confirm assignments, change allocations, remove employees from projects, and see the effect on availability. This is where transactional validation and concurrency protection become especially important.
+Implemented explicit assignment confirmation, capacity checks, changes with
+employee consent, completion and cancellation with retained history.
 
 ## Stage 6 — Workforce Planning Calendar
 
-A desktop-first timeline showing assignments, approved leave, utilization, and staffing gaps across project periods.
+Implemented the owned-project timeline and roster-scoped workforce capacity.
+Historical coverage depends on complete assignment evidence. Broader
+company-wide workforce visibility remains future work.
 
 ## Stage 7 — Workforce Analytics
 
-Skills distribution, employee utilization, available capacity, certification coverage, and demand-versus-supply reporting.
+Implemented skills distribution, utilization, available capacity, recorded
+certification coverage, and demand-versus-supply reporting for authorized
+rosters. Demand and supply counts do not prove feasible role coverage.
 
 ## Stage 8 — Production Readiness
 
-Review role-based permissions, audit logs, secrets management, input validation, deployment configuration, and end-to-end tests for assignment workflows.
+Authorization, auditing, and local regression tests are implemented for the
+current workflows. Public deployment, operational monitoring, rate limiting,
+and recovery verification remain deployment work. See [deployment guidance](DEPLOYMENT.md).
 
 ## Stage 9 — Portfolio Presentation
 
 Polish the README, architecture diagrams, screenshots, demo instructions, API documentation, and deployment experience so recruiters can evaluate the system quickly.
 
 ## Stage 10 — Performance Evaluations
+
+Implemented the employee, manager, and project tracks, including fiscal
+windows, legacy cycle controls, role-specific reviewers, and audited draft
+discard. See the linked workflow for exact scope and access.
 
 **Dependency:** Stage 5 assignment management provides the assignment history for individual reviews after project completion. Quarterly individual reviews follow their own review cycle.
 

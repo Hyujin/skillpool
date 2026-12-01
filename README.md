@@ -12,17 +12,32 @@ Ollama `gemma3:4b`. Recommendations never create assignments automatically.
 
 ## Local development
 
+Prerequisites are Git, Python 3.12, Node.js 22, and Docker with Compose or
+PostgreSQL 17 with the `psql` client.
+
+```powershell
+git clone https://github.com/Hyujin/skillpool.git
+cd skillpool
+python -m venv backend/.venv
+./backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+```
+
 1. Copy `.env.example` to `.env` and configure your existing database password
-   and a private JWT secret. Do not commit credentials.
-2. Install `backend/requirements.txt` in `backend/.venv`. From `backend`, run
-   `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app`.
+   and a private JWT secret. For a fresh database, generate both values.
+   Start PostgreSQL with `docker compose up -d db` and check readiness with
+   `docker compose ps db`. Compose publishes only `127.0.0.1:5433`.
+2. Follow [Database provisioning](#database-provisioning) and
+   [Initial access](#initial-access) for a fresh database. Use the upgrade
+   procedure below for an existing database.
+3. From `backend`, run
+   `./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app`.
    Restart an existing backend started without reload after changing API schemas.
-3. From `frontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`.
+4. From `frontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`.
 
 The existing development database remains `teyvatcore` on `127.0.0.1:5433`.
 Users, credentials, volumes, and records are preserved. Compose resource names
 also remain compatible. Do not initialize, migrate, or reseed an existing
-installation merely to change branding. See [the rebrand plan](REBRAND.md).
+installation merely to change branding. See [the rebrand plan](docs/REBRAND.md).
 
 The existing fictional demo login remains `demo.employee001@example.com` with
 its separately configured password. Passwords are not included in this repository.
@@ -51,9 +66,32 @@ and the intended database connection:
 | 011 | `backend/migrations/011_ppr_review_cycles.sql` | Adds explicit review-cycle controls and immutable cycle history after 010 |
 | 012 | `backend/migrations/012_ppr_reviewer_authority.sql` | Expands reviewer authority values after 010 and 011, without rewriting reviews |
 | 013 | `backend/migrations/013_account_activation.sql` | Adds single-use activation metadata for administrator-provisioned accounts |
+| 014 | `backend/migrations/014_ppr_reviewer_designation_history.sql` | Adds append-only designation history using the PPR tables and trigger function from 010 |
+| 015 | `backend/migrations/015_employee_self_service_profile.sql` | Creates or extends personal profiles independently of 014 |
+| 016 | `backend/migrations/016_ppr_draft_discard.sql` | Adds audited discard using the PPR status check, uniqueness index, and trigger from 010 |
 
-See [Account administration](docs/ACCOUNT_ADMINISTRATION.md) for local
-administrator initialization, provisioning, activation, and file imports.
+For a fresh Compose database, run the following from the repository root.
+Use a separate disposable PostgreSQL service and explicit connection settings
+when a development database already exists.
+
+```powershell
+Push-Location backend
+./.venv/Scripts/python.exe init_db.py
+if ($LASTEXITCODE) { throw 'ORM initialization failed' }
+Pop-Location
+foreach ($migration in (Get-ChildItem backend/migrations/*.sql | Sort-Object Name)) {
+    if ($migration.Name -match '^00[13]_') { continue }
+    Get-Content -Raw -LiteralPath $migration.FullName |
+        docker compose exec -T db psql -X -U portal_user -d teyvatcore -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE) { throw "Migration failed: $($migration.Name)" }
+}
+```
+
+For a separate PostgreSQL service, set `SKILLPOOL_POSTGRES_HOST`,
+`SKILLPOOL_POSTGRES_PORT`, `SKILLPOOL_POSTGRES_DATABASE`,
+`SKILLPOOL_POSTGRES_USER`, and `POSTGRES_PASSWORD` before initialization.
+Apply the same files using `psql -h HOST -p PORT -U USER -d NAME
+-v ON_ERROR_STOP=1 -f FILE` against that same verified database.
 
 004 requires the projection schema supplied by 002 and works with either
 conversation store. It creates only
@@ -81,6 +119,43 @@ reapplication against a compatible schema. For rollback after a successful
 application, use a reviewed restore or backward-compatible application
 rollback. Preserve the additive objects and any new workforce records unless
 the rollback plan explicitly accounts for them.
+
+### Initial access
+
+An empty schema has no users or workforce reference data. Load an approved
+skill catalog and, where applicable, offices, departments, job titles, leave
+types and salary bands before using staffing features. Record actual employment,
+assignments and availability separately. For example, on a disposable instance
+one can insert `skills(name, category)` with values `('Python', 'Engineering')`
+and `leave_types(code, name, is_paid)` with values
+`('VL', 'Vacation Leave', true)`. Import real reference data from the
+installation's approved source. See [demo fixtures](backend/dev_seed/README.md)
+for isolated demo data.
+
+Follow [Account administration](docs/ACCOUNT_ADMINISTRATION.md#local-administrator-initialization)
+to bootstrap the initial local administrator against the exact database name.
+Sign in, create an employee, privately deliver the activation code, and use
+**Activate your account** before signing in as that employee. Employee
+self-service includes profile editing, skills, certifications and project
+experience. Managers can staff owned projects and use capacity and analytics.
+Performance supports individual and overall project reviews with separate
+reviewer authorities and audit histories.
+
+### Troubleshooting and deployment
+
+- If sign-in reports a network error, check the Vite `/api/` proxy and
+  FastAPI's loopback listener. Check the exact frontend origin and HTTPS
+  API URL when hosting them separately.
+- If personal details or draft discard are unavailable, verify migrations
+  015 and 016 on the API's configured database. Only the author's original,
+  never-submitted drafts show **Discard draft**.
+- For optional AI, run Ollama locally with `gemma3:4b` on port 11434.
+  Deterministic matching works independently. See the
+  [AI integration notes](docs/backend/GEMMA_ANALYST.md).
+- See [architecture](docs/ai-context/ARCHITECTURE.md),
+  [deployment guidance](docs/DEPLOYMENT.md), and the
+  [roadmap](docs/SkillPool_Development_Roadmap_Phase4_to_Phase9.md) for
+  deployment limits and future HR and ATS work.
 
 ### Manager employee invitations
 
@@ -223,10 +298,10 @@ especially when someone compares overlapping windows.
 - Backend: use a fresh disposable PostgreSQL 17 container; see [TESTING.md](TESTING.md).
 - Visual review: `npm run screenshots` from `frontend`; see the
   [Playwright instructions](frontend/scripts/screenshots/README.md).
-- [Manager workspace and concurrency](backend/MANAGER.md)
-- [Deterministic recommendations](backend/RECOMMENDATIONS.md)
-- [Local Gemma analyst](backend/GEMMA_ANALYST.md)
+- [Manager workspace and concurrency](docs/backend/MANAGER.md)
+- [Deterministic recommendations](docs/backend/RECOMMENDATIONS.md)
+- [Local Gemma analyst](docs/backend/GEMMA_ANALYST.md)
 - [Demo dataset documentation](backend/dev_seed/README.md)
 
 The intended GitHub repository name is `skillpool`. No repository or remote is
-renamed automatically. See [REBRAND.md](REBRAND.md) for approval-gated steps.
+renamed automatically. See [REBRAND.md](docs/REBRAND.md) for approval-gated steps.

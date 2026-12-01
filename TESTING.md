@@ -9,8 +9,8 @@ From `backend`, use the configured Python environment:
 .\.venv\Scripts\python.exe -m pytest tests/test_manager.py -q
 ```
 
-The shared fixtures require PostgreSQL on `127.0.0.1:5433`, database
-`teyvatcore_test`, and the existing environment settings (`POSTGRES_PASSWORD`,
+Use a fresh disposable PostgreSQL instance on a separate loopback port.
+The shared fixtures require database `teyvatcore_test` and environment settings (`POSTGRES_PASSWORD`,
 `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`). They create
 missing tables in the test database and roll back each test's data. File tests
 use temporary upload storage. Do not point tests at the development database.
@@ -94,15 +94,17 @@ a database, or demo account credentials.
   sessions, employee redirection, expired-session cleanup, and login routing for
   both employees and managers.
 
-These are component/integration tests, not full browser end-to-end tests.
-Browser layout, real HTTP integration, and production deployment are not covered.
+These commands cover frontend component and integration tests. The browser
+tests below exercise responsive layouts or isolated real HTTP workflows.
+On an existing Windows checkout, if ESLint reports `EPERM` for a local
+`.pytest_cache`, use `npm run lint -- --ignore-pattern .pytest_cache`.
 
 ### Live Stage 7 analytics acceptance
 
 Use a fresh disposable loopback PostgreSQL instance with an empty
-`teyvatcore_test` database on a port other than 5432 or 5433. Create the ORM
-tables and apply `dev_seed/verification_schema.sql` and migrations 005, 008,
-and 009 to that disposable database. Configure the API's
+`teyvatcore_test` database on a port other than 5432 or 5433. Initialize it
+with `python -m tests.bootstrap_database`. The Stage 7 fixture initializes
+the vacation-leave reference row it needs. Configure the API's
 `SKILLPOOL_POSTGRES_*` connection settings, `POSTGRES_PASSWORD`, and test JWT
 settings. Set `TEST_DISPOSABLE_POSTGRES=1` and a randomly generated
 `SKILLPOOL_ACCEPTANCE_PASSWORD`, then run `python -m tests.stage7_browser_seed`
@@ -117,8 +119,7 @@ authorization responses all come from FastAPI and PostgreSQL.
 
 ### Live Stage 10 performance acceptance
 
-Use the same isolated browser setup with migrations 010 through 012 applied before
-seeding. On an empty disposable test database run
+Use the same full test bootstrap on a separate empty disposable database and run
 `python -m tests.stage10_browser_seed` instead of the Stage 7 seed, then run
 `node --test scripts/stage10-live.test.mjs` from `frontend`. This exercises
 employee, manager, and project evaluations with separate accounts and a live API.
@@ -128,8 +129,8 @@ two-connection concurrency tests.
 
 ### Live Batch 1 account administration acceptance
 
-Use a fresh disposable PostgreSQL instance and apply the CI bootstrap through
-013. Configure the local development bootstrap as described in
+Use a fresh disposable PostgreSQL instance and apply the full CI bootstrap.
+Configure the local development bootstrap as described in
 [Account administration](docs/ACCOUNT_ADMINISTRATION.md). Set its email to
 `batch1-admin@example.com` and use the generated
 `SKILLPOOL_ACCEPTANCE_PASSWORD` for bootstrap. Run the bootstrap command against

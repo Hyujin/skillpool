@@ -11,8 +11,8 @@ on the populated development database after migrations 001 and 002.
 
 `POST /manager/projects/{project_id}/recommendations`
 
-Requires an active Manager/Admin account and ownership through `created_by`.
-Administrators cannot recommend against another manager's project. The workforce
+Requires an active Project Manager account and ownership through `created_by`.
+The Systems Administrator role does not grant recommendation access. The workforce
 scope is the internal active workforce, not private HR records or only direct
 reports. Inactive/suspended/separated/on-leave employment is not returned.
 An active account with missing employment data can appear only as a near match.

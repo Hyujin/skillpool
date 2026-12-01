@@ -69,9 +69,10 @@ latest project. It never automatically retries with a newer version. Cancel or
 switching editors continues to guard unsaved changes; late saves and reloads are
 ignored after their editor session has ended.
 
-All routes require an active manager/admin account. Other managers' projects
-return 404 on update and are absent from listings. Admins currently manage only
-their own briefs too. No employee assignment is created when saving a brief.
+All routes require an active Project Manager account. Other managers' projects
+return 404 on update and are absent from listings. Systems Administrator
+access alone does not grant access to manager routes. Saving a brief creates
+no employee assignment.
 Use Completed or Cancelled status to close a brief; deletion is not exposed.
 
 This version uses the existing single role field. Managers can use all employee

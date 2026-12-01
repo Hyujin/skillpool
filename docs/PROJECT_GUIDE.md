@@ -1,5 +1,8 @@
 # SkillPool: project map and navigation guide
 
+> Historical snapshot. For current setup, access rules, and routes, see the
+> [README](../README.md) and [API reference](ai-context/API_REFERENCE.md).
+
 **Start here when you want to know where something lives.**
 
 SkillPool is a workforce skills management and AI-assisted project staffing platform.

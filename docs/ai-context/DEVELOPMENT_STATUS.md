@@ -1,5 +1,9 @@
 # Development status and technical findings
 
+> Historical source assessment from November 2026. For current installation,
+> authorization, and release guidance, see the [README](../../README.md),
+> [API reference](API_REFERENCE.md), and [deployment guide](../DEPLOYMENT.md).
+
 ## Evidence standard
 
 This assessment used source inspection on November 19, 2026. “Implemented” means an active path was traced in source. No imports, tests, processes, HTTP requests, migrations or database reads were run. Test definitions and historical documentation establish intended coverage, while environment state and real behavior remain unverified.
@@ -16,7 +20,7 @@ This assessment used source inspection on November 19, 2026. “Implemented” m
 1. **Provisioning gap.** `backend/init_db.py` creates ORM metadata. `recommendation_repository.py:FACTS` also queries employee employment, availability, leave and extended assignment columns. The ORM and the two incremental manager migrations alone do not provision those dependencies. Existing schema SQL and disposable fixtures have different purposes and some different defaults. A clean database initialized through the helper alone cannot satisfy the complete recommendation query.
 2. **Project response identity drift.** GET/PATCH employee history use project ID as `id`, while POST uses assignment ID. Responses all provide `project_id`; the SPA uses it for edits/deletes and rereads the list. Other clients can still misuse `id`. Several project and skills handlers return manually serialized dictionaries, limiting the contract OpenAPI can describe.
 3. **Public development registration.** `register_employee` is documented as development-only but is registered unconditionally and creates active employee accounts without authorization. Login and authorization are separate and functional in source, but deployment needs an explicit enrollment policy.
-4. **Local deployment coupling.** Both `App.tsx` and `authFetch.ts` hardcode the API origin. Backend CORS is loopback-specific. Compose has no frontend, API or Ollama service. Root GET is liveness text only.
+4. **Local deployment coupling.** At the time of this assessment the frontend hardcoded the backend origin. The current Vite proxy and separate-origin configuration are described in the [README](../../README.md#local-development).
 5. **Coverage and artifact drift.** Default CI does not enable disposable-only test gates. `SkillsPage.tsx` is unrouted, `Certifications.tsx` is empty, and `GemmaAnalysis.tsx` is a legacy presentation alongside the compatible API. Older guides can still refer to a separate Analyst tab or retired certification controls. No clear broken import was confirmed from source; import and build resolution need execution in a later authorized check.
 6. **Separate role representations.** Live authorization reads `employees.role`; schema artifacts also contain normalized `app_roles` and `employee_app_roles`. Changing the normalized mapping alone does not change app access. This is a documented architectural boundary and a potential administrative mismatch.
 

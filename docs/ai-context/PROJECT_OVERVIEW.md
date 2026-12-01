@@ -25,7 +25,7 @@ The current data model distinguishes employee-entered professional claims from e
 ## Current user journeys
 
 1. An employee signs in and lands on `/dashboard`. The dashboard loads their own data through authenticated, owner-scoped endpoints.
-2. A manager or admin signs in and lands on `/manager`. The project list loads owned manager briefs and the shared skill catalog. The manager opens a workspace, creates or edits a brief, then selects a staffing role and allocation.
+2. A Project Manager signs in and lands on `/manager`. Systems Administrators land on `/administration` and retain employee self-service. The project list loads owned manager briefs and the shared skill catalog. The manager opens a workspace, creates or edits a brief, then selects a staffing role and allocation.
 3. Staffing returns eligible candidates separately from near matches. The manager can inspect technical skill, capacity and eligibility evidence, use Gemma in the Staffing panel, confirm a temporary refinement, compare it with the baseline or reset.
 
 See [architecture](ARCHITECTURE.md), [API reference](API_REFERENCE.md), [structure](PROJECT_STRUCTURE.md), [status](DEVELOPMENT_STATUS.md) and [standalone handoff](TECHNICAL_HANDOFF.md). These are source-based findings for the working tree inspected on November 19, 2026.
