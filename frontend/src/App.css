@@ -73,12 +73,47 @@
   margin-top: 12px;
 }
 
-.login-card small {
-  display: block;
+.login-card .login-submit,
+.login-activation-link {
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 600;
+}
+
+.login-activation {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
   text-align: center;
-  margin-top: 24px;
   color: var(--text-quiet);
 }
+
+.login-activation-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.login-activation-divider::before,
+.login-activation-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.login-activation-link {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  color: var(--blue-text);
+  text-decoration: none;
+}
+
+.login-activation-link:hover { background: var(--blue-subtle); }
+.login-activation small { font-size: 12px; }
 
 
 /* [START] DASH-002: Employee dashboard styles */

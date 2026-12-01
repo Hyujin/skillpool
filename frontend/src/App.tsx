@@ -273,13 +273,16 @@ function Portal() {
 
             {error && <p role="alert">{error}</p>}
 
-            <button type="submit" disabled={loading}>
+            <button className="login-submit" type="submit" disabled={loading}>
               {loading ? "Signing In..." : "Sign In"}
             </button>
           </form>
 
-          <Link to="/activate">Activate an account</Link>
-          <small>Authorized employees only</small>
+          <div className="login-activation">
+            <span className="login-activation-divider">New to SkillPool?</span>
+            <Link className="login-activation-link" to="/activate">Activate your account</Link>
+            <small>Accounts are created by your administrator.</small>
+          </div>
         </section>
       </main>
     );

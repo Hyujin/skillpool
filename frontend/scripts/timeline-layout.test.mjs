@@ -189,12 +189,34 @@ test("Blue navigation and orange accents remain readable across themes and width
       assert.ok(Math.abs(layout.bottom - layout.pageHeight) <= 1);
       if (viewportFit) assert.equal(layout.pageHeight, layout.viewportHeight);
     }
+    async function checkLoginActions() {
+      const signIn = page.getByRole("button", { name: "Sign In", exact: true });
+      const activate = page.getByRole("link", { name: "Activate your account" });
+      const divider = page.getByText("New to SkillPool?", { exact: true });
+      const caption = page.getByText("Accounts are created by your administrator.", { exact: true });
+      const [primary, secondary, separator, note] = await Promise.all(
+        [signIn, activate, divider, caption].map(item => item.boundingBox())
+      );
+      assert.ok(primary && secondary && separator && note);
+      assert.equal(primary.x, secondary.x);
+      assert.equal(primary.width, secondary.width);
+      assert.equal(primary.height, secondary.height);
+      assert.ok(primary.height >= 44);
+      assert.ok(primary.y + primary.height <= separator.y);
+      assert.ok(separator.y + separator.height <= secondary.y);
+      assert.ok(secondary.y + secondary.height <= note.y);
+      assert.equal(await activate.getAttribute("href"), "/activate");
+      assert.equal(await page.getByText("Authorized employees only", { exact: true }).count(), 0);
+    }
+    await checkLoginActions();
     await checkFooter(true);
     await capture(page, "login-light-desktop");
     const theme = page.getByLabel("Color theme");
     await theme.selectOption("dark");
     await wordmark.evaluate(element => element.decode());
     assert.equal(await wordmark.isVisible(), true);
+    await checkLoginActions();
+    await capture(page, "login-dark-desktop");
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await wordmark.isVisible(), false);
     await page.waitForFunction(() => document.querySelector(".login-wordmark img").currentSrc.includes("svg"));
@@ -202,7 +224,21 @@ test("Blue navigation and orange accents remain readable across themes and width
     assert.equal(await page.locator(".login-brand-compact img").isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await checkFooter(true);
+    await checkLoginActions();
     await capture(page, "login-dark-mobile");
+    await theme.selectOption("light");
+    await checkLoginActions();
+    await capture(page, "login-light-mobile");
+    const signIn = page.getByRole("button", { name: "Sign In", exact: true });
+    const activation = page.getByRole("link", { name: "Activate your account" });
+    await signIn.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await activation.evaluate(element => element.matches(":focus-visible")));
+    await page.keyboard.press("Enter");
+    await page.waitForURL(origin + "/activate");
+    await page.getByRole("heading", { name: "Activate account", exact: true }).waitFor();
+    await page.getByRole("link", { name: "Go to sign in" }).click();
+    await page.waitForURL(origin + "/login");
     signedIn = true;
     for (const target of ["manager", "employee"]) {
       role = target;
