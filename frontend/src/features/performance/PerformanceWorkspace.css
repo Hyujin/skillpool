@@ -63,3 +63,15 @@
 .performance-workspace button[type="submit"]:hover:not(:disabled) { background: var(--blue-hover); }
 .performance-workspace button:disabled { opacity: .6; cursor: not-allowed; }
 .performance-workspace summary { cursor: pointer; }
+.performance-workspace .performance-danger { color: var(--danger-text); border-color: var(--danger-text); }
+.performance-workspace .performance-danger:hover:not(:disabled) { background: var(--surface-subtle); }
+.performance-discard-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+}
+.performance-discard-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.performance-discard-dialog p { margin-block: .75rem 1rem; }

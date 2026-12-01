@@ -99,7 +99,7 @@ class Start(Input):
 class Action(Input):
     version: int = Field(gt=0)
     action: Literal["save", "submit", "begin_review", "return", "review", "respond", "discussion",
-                    "finalize", "amend", "reassign"]
+                    "finalize", "amend", "reassign", "discard"]
     assessment: Assessment | None = None
     review: Review | None = None
     discussion: Discussion | None = None
@@ -400,6 +400,7 @@ WHERE e.id=:id
 def get_record(db, evaluation_id, actor, *, lock=False, administer=False):
     admin_access = administer and actor.role.lower() == "admin"
     row = select_one(db, EVALUATION + """
+        AND e.status<>'DISCARDED'
         AND (:admin OR e.subject_id=:actor OR (e.reviewer_id=:actor AND e.status<>'DRAFT' AND (:manager OR (:can_review AND NOT (e.track='employee' AND e.assignment_id IS NOT NULL)))))
     """ + (" FOR UPDATE OF e" if lock else ""),
         id=evaluation_id, actor=actor.id, admin=admin_access, manager=manager_account(actor), can_review=reviewer_account(actor))
@@ -496,13 +497,16 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(get_current
 def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(get_current_employee)):
     return [dict(row) for row in rows(db, """
         SELECT e.id,track,subject_name,project_name,period_key,period_start,period_end,status,final_score,supersedes_id,
-               subject_id=:actor AS mine, last_submission.details->>'late'='true' AS late
+               e.version, subject_id=:actor AS mine, last_submission.details->>'late'='true' AS late,
+               (subject_id=:actor AND status='DRAFT' AND supersedes_id IS NULL
+                AND last_submission.details IS NULL
+                AND to_regclass('public.ppr_active_initial_review') IS NOT NULL) AS discardable
         FROM ppr_evaluations e LEFT JOIN LATERAL (
             SELECT details FROM ppr_audit_events WHERE evaluation_id=e.id AND action='submit'
             ORDER BY id DESC LIMIT 1
         ) last_submission ON true
-        WHERE subject_id=:actor OR (reviewer_id=:actor AND status<>'DRAFT'
-          AND (:manager OR (:can_review AND NOT (track='employee' AND assignment_id IS NOT NULL))))
+        WHERE status<>'DISCARDED' AND (subject_id=:actor OR (reviewer_id=:actor AND status<>'DRAFT'
+          AND (:manager OR (:can_review AND NOT (track='employee' AND assignment_id IS NOT NULL)))))
         ORDER BY e.id DESC
     """, actor=actor.id, manager=manager_account(actor), can_review=reviewer_account(actor))]
 
@@ -624,7 +628,7 @@ def create(payload: Start, db: Session = Depends(get_db), actor: Employee = Depe
         lock_key = f"ppr-period:{payload.track}:{identity}:{keys[0]}"
         rows(db, "SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))", key=lock_key)
         if select_one(db, """
-            SELECT 1 FROM ppr_evaluations WHERE track=:track AND supersedes_id IS NULL
+            SELECT 1 FROM ppr_evaluations WHERE track=:track AND supersedes_id IS NULL AND status<>'DISCARDED'
               AND (CASE WHEN track='project' THEN project_id ELSE subject_id END)=:identity
               AND period_key=ANY(CAST(:keys AS text[]))
         """, track=payload.track, identity=identity, keys=keys):
@@ -729,10 +733,34 @@ def reassignment_authority(db, record, reviewer_id):
     return authority
 
 
+def discard_draft(db, evaluation_id, actor_id, version):
+    record = select_one(db, """
+        SELECT id,status,version,supersedes_id FROM ppr_evaluations
+        WHERE id=:id AND subject_id=:subject FOR UPDATE
+    """, id=evaluation_id, subject=actor_id)
+    if not record:
+        fail(404, "Evaluation not found.")
+    if record.version != version:
+        fail(409, "This evaluation changed. Reload before continuing.")
+    require_state(record, "DRAFT")
+    if record.supersedes_id is not None or select_one(db, """
+        SELECT 1 FROM ppr_audit_events WHERE evaluation_id=:id AND action='submit' LIMIT 1
+    """, id=record.id):
+        fail(409, "Only original drafts that have never been submitted can be discarded.")
+    if not select_one(db, "SELECT 1 WHERE to_regclass('public.ppr_active_initial_review') IS NOT NULL"):
+        fail(503, "Discarding drafts requires database migration 016.")
+    rows(db, "UPDATE ppr_evaluations SET status='DISCARDED', version=version+1 WHERE id=:id", id=record.id)
+    audit(db, record.id, actor_id, "discard", "DRAFT", "DISCARDED", {})
+    db.commit()
+    return {"id": record.id}
+
+
 @router.post("/{evaluation_id:int}/actions")
 def transition(evaluation_id: int, payload: Action, db: Session = Depends(get_db),
                actor: Employee = Depends(get_current_employee)):
     action = payload.action
+    if action == "discard":
+        return discard_draft(db, evaluation_id, actor.id, payload.version)
     if action == "reassign":
         require_admin(actor)
         if payload.reviewer_id == actor.id:
@@ -1048,7 +1076,7 @@ def reassignment_metadata(evaluation_id: int, db: Session = Depends(get_db),
                           actor: Employee = Depends(get_current_employee)):
     require_admin(actor)
     record = select_one(db, """
-        SELECT version,status FROM ppr_evaluations WHERE id=:id AND status<>'FINALIZED_LOCKED'
+        SELECT version,status FROM ppr_evaluations WHERE id=:id AND status NOT IN ('FINALIZED_LOCKED','DISCARDED')
     """, id=evaluation_id)
     if not record:
         fail(404, "Open evaluation not found.")

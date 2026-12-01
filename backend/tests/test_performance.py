@@ -86,6 +86,50 @@ def reviewer_terms(detail, rating=3):
     return {"ratings": {item["key"]: rating for item in detail["criteria"]}, "comments": "Reviewer feedback"}
 
 
+def test_discard_retains_evidence_and_releases_exact_and_equivalent_periods(client, db_session, review_people, monkeypatch):
+    employee, other, manager, _, _, admin, _, _ = review_people
+    legacy = evaluation(client, employee, "employee", year=2026, quarter=3)
+    fiscal_terms = {"calendar": "fiscal", "year": 2026, "quarter": 3}
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 10))
+    fiscal = evaluation(client, employee, "employee", **fiscal_terms)
+    action(client, employee, fiscal, 1, "save", assessment={"criteria": {}, "comments": "Preserved draft evidence"})
+    summaries = checked(client.get("/performance", headers=headers(employee)))
+    assert [(item["period_key"], item["version"], item["discardable"]) for item in summaries] == [
+        ("FY2026-Q3", 2, True), ("2026-Q3", 1, True)]
+    for outsider in (other, manager, admin):
+        action(client, outsider, fiscal, 2, "discard", 404)
+    action(client, employee, fiscal, 1, "discard", 409)
+    action(client, employee, fiscal, 2, "discard")
+    action(client, employee, fiscal, 2, "discard", 409)
+    for person in (employee, manager):
+        checked(client.get(f"/performance/{fiscal}", headers=headers(person)), 404)
+    assert [item["id"] for item in checked(client.get("/performance", headers=headers(employee)))] == [legacy]
+    assert db_session.execute(text("""
+        SELECT status,version,self_assessment->>'comments',final_score FROM ppr_evaluations WHERE id=:id
+    """), {"id": fiscal}).one() == ("DISCARDED", 3, "Preserved draft evidence", None)
+    assert db_session.execute(text("""
+        SELECT action,actor_id,from_status,to_status FROM ppr_audit_events WHERE evaluation_id=:id ORDER BY id
+    """), {"id": fiscal}).all() == [("created", employee.id, None, "DRAFT"), ("discard", employee.id, "DRAFT", "DISCARDED")]
+    with pytest.raises(DBAPIError, match="immutable"), db_session.begin_nested():
+        db_session.execute(text("DELETE FROM ppr_evaluations WHERE id=:id"), {"id": fiscal})
+    assert evaluation(client, employee, "employee", **fiscal_terms) != fiscal
+    action(client, employee, legacy, 1, "discard")
+    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 9, 30))
+    assert evaluation(client, employee, "employee", calendar="fiscal", year=2026, quarter=2) != legacy
+
+
+def test_submitted_and_returned_drafts_cannot_be_discarded(client, review_people):
+    employee, _, manager, _, _, _, _, _ = review_people
+    item = evaluation(client, employee, "employee", year=2026, quarter=3)
+    action(client, employee, item, 1, "submit", assessment=assessment(record(client, employee, item)))
+    action(client, employee, item, 2, "discard", 409)
+    action(client, manager, item, 2, "discard", 404)
+    action(client, manager, item, 2, "return", note="Please clarify the evidence.")
+    assert not checked(client.get("/performance", headers=headers(employee)))[0]["discardable"]
+    action(client, employee, item, 3, "discard", 409)
+    assert record(client, employee, item)["status"] == "DRAFT"
+
+
 def test_periods_and_weight_normalization():
     assert performance.period(2024, 1) == (date(2024, 1, 1), date(2024, 3, 31))
     assert performance.period(2026, 2) == (date(2026, 4, 1), date(2026, 6, 30))
@@ -138,6 +182,8 @@ def test_employee_workflow_enforces_rebuttal_discussion_privacy_and_locked_amend
         db_session.execute(text("UPDATE ppr_evaluations SET final_score=1 WHERE id=:id"), {"id": item})
     amended = action(client, manager, item, 8, "amend", note="Correct an evidence citation.")["id"]
     assert record(client, employee, amended)["supersedes_id"] == item
+    action(client, employee, item, 8, "discard", 409)
+    action(client, employee, amended, 1, "discard", 409)
     assert record(client, employee, item)["final_score"] == final["final_score"]
     post = evaluation(client, employee, "employee", assignment_id=assignment.id, post_project=True)
     post_record = record(client, employee, post)
@@ -411,6 +457,8 @@ def disposable_review_database(test_database):
         yield engine, (migration_dir / "010_performance_evaluations.sql").read_text(encoding="utf-8")
     finally:
         engine.dispose()
+        with test_database.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+            db.exec_driver_sql(f'DROP DATABASE "{name}" WITH (FORCE)')
 
 
 def test_ppr_migration_upgrade_retry_and_transaction_rollback(disposable_review_database):
@@ -949,6 +997,58 @@ def test_equivalent_period_creations_serialize_across_fiscal_close(disposable_re
     with engine.connect() as db:
         assert db.scalar(text("SELECT count(*) FROM ppr_evaluations")) == 1
         assert db.scalar(text("SELECT count(*) FROM ppr_audit_events WHERE action='created'")) == 1
+
+
+def test_discard_upgrade_atomicity_and_concurrent_requests(disposable_review_database, monkeypatch):
+    engine, migration = disposable_review_database
+    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+        db.exec_driver_sql(migration, execution_options={"no_parameters": True})
+        for file in sorted(migrations.glob("01[1-5]_*.sql")):
+            db.exec_driver_sql(file.read_text(encoding="utf-8"), execution_options={"no_parameters": True})
+    with Session(engine, expire_on_commit=False) as db, db.begin():
+        employee, *_ = review_people.__wrapped__(db, monkeypatch)
+
+    def isolated():
+        with Session(engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, isolated)
+    with TestClient(app, raise_server_exceptions=False) as api, ThreadPoolExecutor(max_workers=2) as pool:
+        terms = {"year": 2026, "quarter": 3}
+        original = evaluation(api, employee, "employee", **terms)
+        assert not checked(api.get("/performance", headers=headers(employee)))[0]["discardable"]
+        action(api, employee, original, 1, "discard", 503)
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+            file = migrations / "016_ppr_draft_discard.sql"
+            db.exec_driver_sql(file.read_text(encoding="utf-8"), execution_options={"no_parameters": True})
+            db.exec_driver_sql("ALTER TABLE ppr_audit_events ADD CONSTRAINT reject_discard_audit CHECK (action <> 'discard')")
+        def discard():
+            return api.post(f"/performance/{original}/actions", headers=headers(employee),
+                            json={"action": "discard", "version": 1})
+
+        assert discard().status_code == 500
+        assert (record(api, employee, original)["status"], record(api, employee, original)["version"]) == ("DRAFT", 1)
+        with engine.begin() as db:
+            db.exec_driver_sql("ALTER TABLE ppr_audit_events DROP CONSTRAINT reject_discard_audit")
+
+        def race(request):
+            barrier = Barrier(2)
+
+            def send():
+                barrier.wait(timeout=10)
+                return request()
+
+            pending = [pool.submit(send) for _ in range(2)]
+            return sorted(call.result(timeout=20).status_code for call in pending)
+
+        assert race(discard) == [200, 409]
+        assert race(lambda: api.post("/performance", headers=headers(employee),
+                                     json={"track": "employee", **terms})) == [201, 409]
+    with engine.connect() as db:
+        assert db.execute(text("SELECT status,version FROM ppr_evaluations ORDER BY id")).all() == [
+            ("DISCARDED", 2), ("DRAFT", 1)]
+        assert db.scalar(text("SELECT count(*) FROM ppr_audit_events WHERE action='discard'")) == 1
 
 
 @pytest.mark.parametrize("scope", ["individuals", "projects"])

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { authFetch } from "../../api/authFetch";
 import "./PerformanceWorkspace.css";
 
@@ -10,9 +10,10 @@ type Summary = {
   id: number; track: Track; period_key: string; period_start: string; period_end: string;
   subject_name: string; project_name: string | null; status: string; mine: boolean;
   final_score: string | number | null; supersedes_id: number | null; late?: boolean | null;
+  version: number; discardable?: boolean;
 };
 type Evaluation = Summary & {
-  version: number; can_review: boolean; criteria: Criterion[]; reviewer_name: string;
+  can_review: boolean; criteria: Criterion[]; reviewer_name: string;
   annual_wait_until: string | null;
   overdue?: boolean;
   today?: string;
@@ -507,6 +508,37 @@ function Administration({ run, busy, notify, today, refreshOptions }: {
   </details>;
 }
 
+function DiscardConfirmation({ item, cancel, confirm }: {
+  item: Summary; cancel: () => void; confirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const heading = useId();
+  const description = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    const trigger = document.activeElement;
+    if (element && !element.open) {
+      if (typeof element.showModal === "function") element.showModal();
+      else element.open = true;
+      cancelButton.current?.focus();
+    }
+    return () => {
+      if (element?.open && typeof element.close === "function") element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
+  }, []);
+  return <dialog ref={dialog} className="performance-discard-dialog" aria-labelledby={heading} aria-describedby={description}
+    onCancel={event => { event.preventDefault(); cancel(); }}>
+    <h3 id={heading}>Discard draft?</h3>
+    <p id={description}>{periodName(item.period_key)} · Draft #{item.id}. You will no longer be able to edit or submit this draft.</p>
+    <div className="performance-actions">
+      <button type="button" ref={cancelButton} onClick={cancel}>Cancel</button>
+      <button type="button" className="performance-danger" onClick={confirm}>Discard draft</button>
+    </div>
+  </dialog>;
+}
+
 export default function PerformanceWorkspace() {
   const [options, setOptions] = useState<Options>();
   const [summaries, setSummaries] = useState<Summary[]>();
@@ -515,6 +547,9 @@ export default function PerformanceWorkspace() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(0);
+  const [discardTarget, setDiscardTarget] = useState<Summary>();
+  const discarding = useRef(false);
+  const myEvaluationsHeading = useRef<HTMLHeadingElement>(null);
   const reportError = (failure: unknown) => setError(failure instanceof Error ? failure.message : "An evaluation request failed.");
   useEffect(() => {
     const controller = new AbortController();
@@ -547,6 +582,36 @@ export default function PerformanceWorkspace() {
     else setRecord(undefined);
     setMessage("Evaluation updated.");
   }
+  async function discard(item: Summary) {
+    if (discarding.current) return;
+    discarding.current = true;
+    setDiscardTarget(undefined);
+    try {
+      await run(async () => {
+        try {
+          await request(`/${item.id}/actions`, "POST", { action: "discard", version: item.version });
+        } catch (failure) {
+          // A stale action may mean that another session submitted or discarded this draft.
+          try {
+            const list = await request<Summary[]>("");
+            setSummaries(list);
+            if (record?.id === item.id) {
+              const latest = list.find(summary => summary.id === item.id);
+              if (!latest) setRecord(undefined);
+              else if (latest.version !== record.version) await open(item.id);
+            }
+          } catch { /* Preserve the original action error if refresh also fails. */ }
+          throw failure;
+        }
+        setSummaries(list => list?.filter(summary => summary.id !== item.id));
+        setRecord(selected => selected?.id === item.id ? undefined : selected);
+        setMessage("Draft discarded.");
+      });
+    } finally {
+      discarding.current = false;
+      myEvaluationsHeading.current?.focus();
+    }
+  }
   return <section className="performance-workspace" aria-label="Performance evaluations">
     <h2>Performance evaluations</h2>
     {error && <p role="alert">{error} {(!options || !summaries) && <button type="button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Retry</button>}</p>}
@@ -563,16 +628,22 @@ export default function PerformanceWorkspace() {
     {options?.admin && <Administration today={options.today} busy={busy} run={run} notify={setMessage} refreshOptions={refreshOptions} />}
     {summaries && <div className="performance-lists">
       {[true, false].map(mine => <section key={String(mine)}>
-        <h3>{mine ? "My evaluations" : "Assigned reviews"}</h3>
+        <h3 ref={mine ? myEvaluationsHeading : undefined} tabIndex={mine ? -1 : undefined}>
+          {mine ? "My evaluations" : "Assigned reviews"}
+        </h3>
         {summaries.filter(item => item.mine === mine).length ? <ul>
-          {summaries.filter(item => item.mine === mine).map(item => <li key={item.id}>
+          {summaries.filter(item => item.mine === mine).map(item => <li key={item.id} className="performance-actions">
             <button type="button" disabled={busy} onClick={() => void run(() => open(item.id))}>
               {item.project_name ?? item.subject_name} · {periodName(item.period_key)} · {title(item.status)}{item.late ? " · Submitted late" : ""} · #{item.id}
             </button>
+            {mine && item.discardable && <button type="button" className="performance-danger" disabled={busy}
+              aria-label={`Discard draft #${item.id}`} onClick={() => setDiscardTarget(item)}>Discard draft</button>}
           </li>)}
         </ul> : <p>{mine ? "No evaluations yet." : "No assigned reviews."}</p>}
       </section>)}
     </div>}
+    {discardTarget && <DiscardConfirmation item={discardTarget} cancel={() => setDiscardTarget(undefined)}
+      confirm={() => void discard(discardTarget)} />}
     {record && <EvaluationForm key={`${record.id}:${record.version}`} record={record} busy={busy}
       submit={(action, body) => void run(async () => {
         const result = await request<{ id: number }>(`/${record.id}/actions`, "POST", { action, version: record.version, ...body });

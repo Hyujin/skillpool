@@ -135,6 +135,22 @@ Assess reliability through commitments, communication and handovers. Approved
 leave never changes a rating automatically. Distinguish verified cost savings
 from estimates and consider what the evaluated person could control.
 
+## Discarding an abandoned draft
+
+Authors can discard their own original, never-submitted drafts from **My
+evaluations**, even after the review window closes. The action requires
+confirmation and the draft's current version. Returned submissions,
+amendments, and evaluations belonging to someone else cannot be discarded.
+An eligible replacement still follows the ordinary review-cycle rules.
+
+Migration 016 adds the terminal `DISCARDED` state and excludes it from the
+active uniqueness index and reviewer queue. The discard and its audit event
+commit together. The draft, saved evidence, and prior audit events remain in
+PostgreSQL, and the evaluation is hidden from ordinary lists and detail
+views. Existing fiscal and legacy period-equivalence rules still apply to
+active evaluations. Apply migration 016 before enabling discard on an
+existing installation.
+
 ## Administration and API
 
 Reviewer designations are prospective defaults. Individual designations apply
