@@ -2,6 +2,16 @@ export const APP_NAME = "SkillPool";
 export const APP_DESCRIPTION = "Workforce skills management and AI-assisted project staffing platform";
 export const TOKEN_KEY = "skillpool_access_token";
 
+// Workspace presentation only. API permission and resource checks are server-owned.
+export function workspaceForRole(role: string): "/dashboard" | "/manager" | "/administration" | "/hr" {
+  switch (role.toLowerCase()) {
+    case "manager": return "/manager";
+    case "admin": return "/administration";
+    case "hr": return "/hr";
+    default: return "/dashboard";
+  }
+}
+
 // Compatibility only: migrate existing browser sessions without changing JWTs.
 const LEGACY_TOKEN_KEY = "teyvatcore_access_token";
 let volatileToken: string | null | undefined;

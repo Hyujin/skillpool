@@ -115,7 +115,7 @@ describe("Manager authentication and routing", () => {
     expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 
-  it.each([["manager", "/manager"], ["employee", "/dashboard"], ["hr", "/hr"]])(
+  it.each([["manager", "/manager"], ["employee", "/dashboard"], ["hr", "/hr"], ["legacy-role", "/dashboard"]])(
     "sends a newly authenticated %s to the correct dashboard", async (role, destination) => {
     window.history.replaceState({}, "", "/login");
     const fetch = vi.fn().mockResolvedValue(json({ employee: { ...employee, role }, access_token: "new-session", token_type: "bearer", message: "Login successful" }));

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import WorkspaceShell from "../components/WorkspaceShell";
+import { workspaceForRole } from "../appIdentity";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
 import EmployeeInvitationInbox from "../components/EmployeeInvitationInbox";
@@ -33,7 +34,7 @@ export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
   const current = sections.find(item => item.id === search.get("section")) ?? sections[0];
   const { id: section, label } = current;
   const overview = section === "overview";
-  const canManage = employee.role.toLowerCase() === "manager";
+  const home = workspaceForRole(employee.role);
 
   return (
     <WorkspaceShell employee={employee} workspace="Employee workspace" home={{ to: sectionPath("overview") }} navigationLabel="Employee sections"
@@ -47,9 +48,9 @@ export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
           { label: "Performance", icon: "chart", to: sectionPath("performance"), active: section === "performance" },
         ] },
         { label: "Workspaces", items: [
-          ...(canManage ? [{ label: "Manager workspace", icon: "work" as const, to: "/manager" }] : []),
-          ...(employee.role.toLowerCase() === "hr" ? [{ label: "HR Workspace", icon: "people" as const, to: "/hr" }] : []),
-          ...(employee.role.toLowerCase() === "admin" ? [{ label: "Administration", icon: "people" as const, to: "/administration" }] : []),
+          ...(home === "/manager" ? [{ label: "Manager workspace", icon: "work" as const, to: home }] : []),
+          ...(home === "/hr" ? [{ label: "HR Workspace", icon: "people" as const, to: home }] : []),
+          ...(home === "/administration" ? [{ label: "Administration", icon: "people" as const, to: home }] : []),
         ] },
       ]}>
       <main className="dashboard-page employee-portal">

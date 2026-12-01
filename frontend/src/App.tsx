@@ -27,14 +27,11 @@ import ManagerDashboard from "./pages/ManagerDashboard";
 import HRWorkspace from "./pages/HRWorkspace";
 import AccountAdministration, { AccountActivation } from "./features/administration/AccountAdministration";
 import "./App.css";
-import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken } from "./appIdentity";
+import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken, workspaceForRole } from "./appIdentity";
 
 import { accountInactive, API_BASE_URL, SESSION_ENDED } from "./api/authFetch";
 
-const canManage = (employee: Employee) => employee.role.toLowerCase() === "manager";
-const canAccessHR = (employee: Employee) => employee.role.toLowerCase() === "hr";
-const homePath = (employee: Employee) => employee.role.toLowerCase() === "admin" ? "/administration"
-  : canManage(employee) ? "/manager" : canAccessHR(employee) ? "/hr" : "/dashboard";
+const homePath = (employee: Employee) => workspaceForRole(employee.role);
 
 // [START] AUTH-001: Define authentication types
 export interface Employee {
@@ -314,14 +311,14 @@ function Portal() {
     <Routes>
       <Route path="/activate" element={<AccountActivation><ThemeControl /></AccountActivation>} />
       <Route path="/administration" element={employee ? (
-        employee.role.toLowerCase() === "admin" ? <AccountAdministration employee={employee} onLogout={handleLogout} />
+        homePath(employee) === "/administration" ? <AccountAdministration employee={employee} onLogout={handleLogout} />
           : <Navigate to={homePath(employee)} replace />
       ) : <Navigate to="/login" replace />} />
       <Route path="/manager" element={employee ? (
-        canManage(employee) ? <ManagerDashboard employee={employee} onLogout={handleLogout} /> : <Navigate to="/dashboard" replace />
+        homePath(employee) === "/manager" ? <ManagerDashboard employee={employee} onLogout={handleLogout} /> : <Navigate to="/dashboard" replace />
       ) : <Navigate to="/login" replace />} />
       <Route path="/hr" element={employee ? (
-        canAccessHR(employee) ? <HRWorkspace employee={employee} onLogout={handleLogout} />
+        homePath(employee) === "/hr" ? <HRWorkspace employee={employee} onLogout={handleLogout} />
           : <Navigate to={homePath(employee)} replace />
       ) : <Navigate to="/login" replace />} />
       <Route
