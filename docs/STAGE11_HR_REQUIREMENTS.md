@@ -2,6 +2,10 @@
 
 # Stage 11 HR requirements
 
+## Mission 2 implementation status
+
+Mission 2 implements explicit name and work-email verification with a selected method and optional opaque evidence reference. Approved-record verification requires that reference. Handoff decisions are administrator-owned. Pre-start account activation is allowed through the existing workflow and leaves employment untouched. No new employment access policy was adopted.
+
 ## Mission 1 implementation status
 
 Mission 1 implements scoped pre-employment intake with a prospect name and an operator-supplied intake reference. Names may repeat. The immutable reference is unique within the department and must refer to the same intake on retry. It is separate from the proposed employee number. Only unit and job title are editable after creation. Formal legal-name verification and corrections remain proposals.

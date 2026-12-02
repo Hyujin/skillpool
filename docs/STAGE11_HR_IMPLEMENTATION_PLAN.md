@@ -2,6 +2,12 @@
 
 # Stage 11 implementation and acceptance plan
 
+## Mission 2 implementation status
+
+Mission 2 delivers verification, administrator handoff and secure account linkage from Batch 2. Apply 018 after 017, with 013 required for issuing activation grants. Preserve existing department grant provisioning. On a separately authorized rollout use the normal versioned procedure and verify a recoverable backup. Keep HR and Administrator access separate. Employment writes, snapshot publication, employee correction requests, historical reconciliation, and a dedicated employee-facing onboarding view remain future work.
+
+For the Mission 2 live browser test, use the same isolated UI and API ports described below, with migration 018 applied to a fresh disposable browser database. In addition to the fictional HR account, provision `stage11-admin@example.com` as an administrator and `stage11-other@example.com` as HR in a different granted department. Run `node --test scripts/stage11-onboarding-live.test.mjs` using the existing acceptance environment variables.
+
 ## Mission 1 implementation status
 
 Mission 1 delivers the safe directory, intake and HR-local unit parts of batches 1–3. Verification and approval, account handoff, employment or transfer writes, projection, employee corrections, audit reads and reconciliation remain future work. Sensitive collection and lifecycle policy proposals remain pending.

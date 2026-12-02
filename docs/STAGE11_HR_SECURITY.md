@@ -2,6 +2,10 @@
 
 # Stage 11 HR security and privacy assessment
 
+## Mission 2 implementation status
+
+Mission 2 grants hr.onboarding.verify and hr.handoff.manage to scoped HR, with hr.handoff.review and hr.handoff.decide reserved for administrators. Approvals also require the existing account provisioning permission. Administrator queue and detail are limited to pending handoffs and expose no unrelated personnel directory. Only the successful administrator provision response contains the one-time activation code and it is marked no-store. HR receives account state, never credentials. Audit records contain actor, target, operation and timestamp. Return/rejection use bounded reason codes, and evidence references never enter the audit payload.
+
 ## Mission 1 implementation status
 
 Mission 1 grants only hr.personnel.read, hr.personnel.write and hr.organization.write to active HR accounts. All record queries filter by explicit department scope. Mutations lock and recheck the account and grant; personnel self-edit is denied. Organizational options include only granted departments and shared active job-title references. The API omits credentials, contacts, private profile fields and raw audit access. Mutation events contain actor, target, operation, field names and timestamp. There is no application grant-management endpoint.

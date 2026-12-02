@@ -28,6 +28,10 @@ class Permission(StrEnum):
     HR_PERSONNEL_READ = "hr.personnel.read"
     HR_PERSONNEL_WRITE = "hr.personnel.write"
     HR_ORGANIZATION_WRITE = "hr.organization.write"
+    HR_ONBOARDING_VERIFY = "hr.onboarding.verify"
+    HR_HANDOFF_MANAGE = "hr.handoff.manage"
+    HR_HANDOFF_REVIEW = "hr.handoff.review"
+    HR_HANDOFF_DECIDE = "hr.handoff.decide"
 
 
 # Compatibility with existing active-account endpoints, including unknown
@@ -40,6 +44,7 @@ _ACTIVE_ACCOUNT = frozenset({
 _ROLE_GRANTS = {
     "hr": frozenset({
         Permission.HR_PERSONNEL_READ, Permission.HR_PERSONNEL_WRITE, Permission.HR_ORGANIZATION_WRITE,
+        Permission.HR_ONBOARDING_VERIFY, Permission.HR_HANDOFF_MANAGE,
     }),
     "manager": frozenset({
         Permission.PROJECT_MANAGE, Permission.CANDIDATE_EVALUATE, Permission.INVITATION_MANAGE,
@@ -49,6 +54,7 @@ _ROLE_GRANTS = {
     "admin": frozenset({
         Permission.ACCOUNT_DIRECTORY, Permission.ACCOUNT_PROVISION, Permission.PERFORMANCE_REVIEW,
         Permission.PERFORMANCE_ADMINISTER,
+        Permission.HR_HANDOFF_REVIEW, Permission.HR_HANDOFF_DECIDE,
     }),
 }
 

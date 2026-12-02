@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
+import { PersonnelOnboarding } from "./Onboarding";
 
 type Choice = { id: number; name: string };
 type Unit = Choice & { department_id: number; is_active: boolean; version: number };
@@ -162,6 +163,7 @@ function RecordView({ id, organization, notice, onSaved }: {
   id: string; organization: Organization; notice: string; onSaved: (text: string) => void;
 }) {
   const { data, error, reload } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   if (!data) return <Feedback error={error} retry={reload} />;
   return <>
     <Link to="/hr?section=personnel">Back to personnel directory</Link>
@@ -177,6 +179,11 @@ function RecordView({ id, organization, notice, onSaved }: {
     {data.employment_episodes.length ? <ul>{data.employment_episodes.map(episode =>
       <li key={episode.starts_on}>{episode.starts_on} to {episode.ends_before ? `${episode.ends_before} (exclusive)` : "open-ended"}</li>)}</ul>
       : <p>No verified employment episodes recorded.</p>}
+    <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
+      onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
+    <div id="personnel-onboarding">
+      {showOnboarding && <PersonnelOnboarding id={id} version={data.version} onIdentityChanged={reload} />}
+    </div>
   </>;
 }
 

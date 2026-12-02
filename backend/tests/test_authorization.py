@@ -18,12 +18,14 @@ MANAGER = {
 ADMIN = {
     Permission.ACCOUNT_DIRECTORY, Permission.ACCOUNT_PROVISION, Permission.PERFORMANCE_REVIEW,
     Permission.PERFORMANCE_ADMINISTER,
+    Permission.HR_HANDOFF_REVIEW, Permission.HR_HANDOFF_DECIDE,
 }
 
 
 @pytest.mark.parametrize(("role", "extra"), [
     ("employee", set()), ("legacy-unknown", set()),
-    ("hr", {Permission.HR_PERSONNEL_READ, Permission.HR_PERSONNEL_WRITE, Permission.HR_ORGANIZATION_WRITE}),
+    ("hr", {Permission.HR_PERSONNEL_READ, Permission.HR_PERSONNEL_WRITE, Permission.HR_ORGANIZATION_WRITE,
+            Permission.HR_ONBOARDING_VERIFY, Permission.HR_HANDOFF_MANAGE}),
     ("MANAGER", MANAGER), ("Admin", ADMIN),
 ])
 def test_operation_grants_preserve_role_equivalence(role, extra):

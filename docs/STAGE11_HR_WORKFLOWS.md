@@ -2,6 +2,10 @@
 
 # Stage 11 HR workflows
 
+## Mission 2 implementation status
+
+Mission 2 path is verified intake → pending handoff → linked, returned, rejected or cancelled. A return preserves the old decision and requires fresh verification before a new submission. Cancellation is limited to pending requests. Rejection is terminal. Linking requires an active unlinked Employee account with a unique matching normalized work email and name, plus an explicit administrator identity attestation. A conflict can be returned to HR. Account activation and employment remain separate; employment transitions and review of broader evidence remain deferred.
+
 ## Mission 1 implementation status
 
 The Personnel and Organization links are active in Mission 1. A scoped HR operator creates an intake record, sees it in the directory and opens an account-free detail view. Unit and job title edits are separate from employment. HR can create, rename or deactivate HR-local units without moving personnel or changing existing project ownership. Episode history displays stored dates or an explicit empty state. Verification, activation handoff, transfers across departments, separation and rehire remain deferred.

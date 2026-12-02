@@ -2,6 +2,10 @@
 
 # Stage 11 HR architecture and API contract
 
+## Mission 2 implementation status
+
+Mission 2 adds migration 018 for verification snapshots, versioned handoffs and append-only workflow events. Mission 1 scope and one-to-one identity constraints still apply. Scoped HR routes under /hr/personnel/{record_id}/onboarding provide status, history and identity correction, verification, submit and cancel actions. Administrator routes under /administration/account-handoffs provide the pending queue, detail, return/reject, link and provision. Pending decisions are serialized on the personnel and handoff rows. Existing-account linkage also locks the target account and rechecks eligibility. Provisioning uses the account service without its standalone route commit so account, activation grant, link and event are committed together.
+
 ## Mission 1 implementation status
 
 Migration 017 implements department scopes, HR-local units, personnel, read-only episode date ranges and append-only audit. It reuses departments and job titles without changing them. The optional employee FK preserves identity continuity; there is no linking or backfill API. Employment episode ranges use a two-expression GiST exclusion constraint and require no extension. No snapshot is published. Actual routes are GET/POST /hr/personnel, GET/PATCH /hr/personnel/{record_id}, GET /hr/organization, GET/POST /hr/organization/units and PATCH /hr/organization/units/{unit_id}. Directory and unit lists use bounded ID cursor pagination; mutations use row locks, optimistic versions and atomic audit. Duplicate references or unit names return 409.
@@ -46,7 +50,7 @@ Reconciliation starts with a read-only inventory and explicitly approved mapping
 
 ## Proposed FastAPI contract
 
-Current registered routers are listed in [main.py](../backend/app/main.py); no HR business router is mounted. Reserve the prefixes below. Permission shorthand in the table uses the `hr.` namespace. `self` always resolves from the authenticated identity; the caller never supplies a substitute employee ID.
+Current routers are registered in [main.py](../backend/app/main.py). The table below preserves the original design proposal. The mission status sections above identify the routes actually implemented so far. Permission shorthand uses the `hr.` namespace. Proposed `self` operations resolve from authenticated identity.
 
 | Method and route | Grant and scope | Request → response / key checks |
 |---|---|---|

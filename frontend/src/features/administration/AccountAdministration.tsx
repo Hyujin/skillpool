@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE_URL, authFetch } from "../../api/authFetch";
 import WorkspaceShell from "../../components/WorkspaceShell";
+import { AccountHandoffReview } from "../hr/Onboarding";
 import type { Employee } from "../../App";
 import "./AccountAdministration.css";
 
@@ -18,6 +19,7 @@ const tabs = [
   { id: "accounts", label: "Accounts" },
   { id: "create-account", label: "Create account" },
   { id: "bulk-accounts", label: "Bulk import" },
+  { id: "account-handoffs", label: "Account handoffs" },
 ] as const;
 type Tab = typeof tabs[number]["id"];
 
@@ -203,6 +205,7 @@ export default function AccountAdministration({ employee, onLogout }: { employee
         { label: "Account directory", icon: "people", active: tab === "accounts", action: () => selectTab("accounts") },
         { label: "Manual provisioning", icon: "add", active: tab === "create-account", action: () => selectTab("create-account") },
         { label: "Bulk account import", icon: "upload", active: tab === "bulk-accounts", action: () => selectTab("bulk-accounts") },
+        { label: "Account handoffs", icon: "people", active: tab === "account-handoffs", action: () => selectTab("account-handoffs") },
       ] },
       { label: "Workspaces", items: [
         { label: "My employee profile", icon: "person", to: "/dashboard" },
@@ -231,6 +234,10 @@ export default function AccountAdministration({ employee, onLogout }: { employee
     </div>
     {feedbackTab === tab && failure && <p className="account-feedback" role="alert">{failure}</p>}
     {feedbackTab === tab && notice && <p className="account-feedback" role="status">{notice}</p>}
+    <section id="account-handoffs" className="account-panel" role="tabpanel"
+      aria-labelledby="account-tab-account-handoffs" hidden={tab !== "account-handoffs"}>
+      {tab === "account-handoffs" && <AccountHandoffReview />}
+    </section>
     <section id="accounts" className="account-panel" role="tabpanel" aria-labelledby="account-tab-accounts" hidden={tab !== "accounts"}>
       <form className="account-actions account-toolbar" onSubmit={event => {
         event.preventDefault();

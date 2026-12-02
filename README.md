@@ -81,6 +81,7 @@ and the intended database connection:
 | 015 | `backend/migrations/015_employee_self_service_profile.sql` | Creates or extends personal profiles independently of 014 |
 | 016 | `backend/migrations/016_ppr_draft_discard.sql` | Adds audited discard using the PPR status check, uniqueness index, and trigger from 010 |
 | 017 | `backend/migrations/017_hr_foundation.sql` | Adds department-scoped HR intake, unit references, employment episode reads, and append-only mutation audit. Requires 004. See [Stage 11 setup](docs/STAGE11_HR_IMPLEMENTATION_PLAN.md#mission-1-operator-notes). |
+| 018 | `backend/migrations/018_hr_onboarding.sql` | Adds onboarding verification, account handoffs, and append-only events. Requires 017, with 013 required for issuing activation grants. |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings

@@ -39,6 +39,7 @@ from app.modules.manager.router import router as manager_router
 from app.modules.performance import router as performance_router
 from app.modules.profile import router as profile_router
 from app.modules.hr import router as hr_router
+from app.modules.hr_onboarding import router as hr_onboarding_router
 # [END] APP-008
 
 
@@ -63,6 +64,7 @@ app.include_router(manager_router)
 app.include_router(performance_router)
 app.include_router(profile_router)
 app.include_router(hr_router)
+app.include_router(hr_onboarding_router)
 
 # [END] APP-002
 
@@ -103,7 +105,7 @@ app.add_middleware(
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
     if (request.url.path.rstrip("/") in {"/auth/login", "/auth/activate", "/employees/me/profile"}
-            or request.url.path.startswith(("/administration/accounts", "/hr/"))):
+            or request.url.path.startswith(("/administration/accounts", "/administration/account-handoffs", "/hr/"))):
         return JSONResponse(status_code=422, content={"detail": [
             {key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()
         ]}, headers={"Cache-Control": "no-store"})
