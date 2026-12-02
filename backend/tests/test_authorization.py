@@ -22,7 +22,8 @@ ADMIN = {
 
 
 @pytest.mark.parametrize(("role", "extra"), [
-    ("employee", set()), ("hr", set()), ("legacy-unknown", set()),
+    ("employee", set()), ("legacy-unknown", set()),
+    ("hr", {Permission.HR_PERSONNEL_READ, Permission.HR_PERSONNEL_WRITE, Permission.HR_ORGANIZATION_WRITE}),
     ("MANAGER", MANAGER), ("Admin", ADMIN),
 ])
 def test_operation_grants_preserve_role_equivalence(role, extra):

@@ -80,6 +80,7 @@ and the intended database connection:
 | 014 | `backend/migrations/014_ppr_reviewer_designation_history.sql` | Adds append-only designation history using the PPR tables and trigger function from 010 |
 | 015 | `backend/migrations/015_employee_self_service_profile.sql` | Creates or extends personal profiles independently of 014 |
 | 016 | `backend/migrations/016_ppr_draft_discard.sql` | Adds audited discard using the PPR status check, uniqueness index, and trigger from 010 |
+| 017 | `backend/migrations/017_hr_foundation.sql` | Adds department-scoped HR intake, unit references, employment episode reads, and append-only mutation audit. Requires 004. See [Stage 11 setup](docs/STAGE11_HR_IMPLEMENTATION_PLAN.md#mission-1-operator-notes). |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings

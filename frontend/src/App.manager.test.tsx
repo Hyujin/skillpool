@@ -146,7 +146,8 @@ describe("Manager authentication and routing", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "hr" })));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "HR Workspace" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Employee Lifecycle.*Coming Soon/ })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Personnel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /HR Operations.*Coming Soon/ })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Employee Workspace" })).toHaveAttribute("href", "/dashboard");
     await userEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();

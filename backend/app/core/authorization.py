@@ -25,6 +25,9 @@ class Permission(StrEnum):
     PERFORMANCE_TRACK_MANAGE = "performance.track.manage"
     PERFORMANCE_REVIEW = "performance.review.assigned"
     PERFORMANCE_ADMINISTER = "performance.program.administer"
+    HR_PERSONNEL_READ = "hr.personnel.read"
+    HR_PERSONNEL_WRITE = "hr.personnel.write"
+    HR_ORGANIZATION_WRITE = "hr.organization.write"
 
 
 # Compatibility with existing active-account endpoints, including unknown
@@ -35,6 +38,9 @@ _ACTIVE_ACCOUNT = frozenset({
     Permission.INVITATION_RESPOND, Permission.INVITATION_PARTICIPATE, Permission.EVALUATION_PARTICIPATE,
 })
 _ROLE_GRANTS = {
+    "hr": frozenset({
+        Permission.HR_PERSONNEL_READ, Permission.HR_PERSONNEL_WRITE, Permission.HR_ORGANIZATION_WRITE,
+    }),
     "manager": frozenset({
         Permission.PROJECT_MANAGE, Permission.CANDIDATE_EVALUATE, Permission.INVITATION_MANAGE,
         Permission.ASSIGNMENT_MANAGE, Permission.WORKFORCE_READ, Permission.PERFORMANCE_TRACK_MANAGE,

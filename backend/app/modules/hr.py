@@ -1,0 +1,323 @@
+"""Department-scoped HR intake and organizational reference data."""
+
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.authorization import Permission, enforce_permission
+from app.modules.auth.router import INACTIVE_ACCOUNT, get_db, require_permission
+from app.shared.models import Employee
+
+
+class PrivateRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            response = await handler(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        return handle
+
+
+router = APIRouter(prefix="/hr", tags=["HR foundation"], route_class=PrivateRoute)
+Db = Annotated[Session, Depends(get_db)]
+Reader = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_READ))]
+Writer = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_WRITE))]
+OrgWriter = Annotated[Employee, Depends(require_permission(Permission.HR_ORGANIZATION_WRITE))]
+Positive = Annotated[int, Field(gt=0, le=2147483647)]
+Name = Annotated[str, StringConstraints(min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$")]
+ProspectName = Annotated[str, StringConstraints(min_length=1, max_length=150, pattern=r"^[^\x00-\x1f\x7f]+$")]
+Reference = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{2,39}$")]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True, hide_input_in_errors=True)
+
+
+class CreatePersonnel(Input):
+    department_id: Positive
+    intake_reference: Reference
+    prospect_name: ProspectName
+    unit_id: Positive | None = None
+    job_title_id: Positive | None = None
+
+
+class UpdatePersonnel(Input):
+    version: Positive
+    unit_id: Positive | None
+    job_title_id: Positive | None
+
+
+class CreateUnit(Input):
+    department_id: Positive
+    name: Name
+
+
+class UpdateUnit(Input):
+    version: Positive
+    name: Name
+    is_active: bool
+
+
+class Option(BaseModel):
+    id: int
+    name: str
+
+
+class Unit(Option):
+    department_id: int
+    is_active: bool
+    version: int
+
+
+class Organization(BaseModel):
+    departments: list[Option]
+    titles: list[Option]
+
+
+class Personnel(BaseModel):
+    id: int
+    display_name: str
+    has_account: bool
+    intake_reference: str
+    department_id: int
+    department_name: str
+    unit_id: int | None
+    unit_name: str | None
+    job_title_id: int | None
+    job_title: str | None
+    version: int
+
+
+class Episode(BaseModel):
+    starts_on: date
+    ends_before: date | None
+
+
+class Details(Personnel):
+    employment_episodes: list[Episode]
+
+
+class Directory(BaseModel):
+    records: list[Personnel]
+    next_cursor: int | None
+
+
+class Units(BaseModel):
+    records: list[Unit]
+    next_cursor: int | None
+
+
+SCOPED = "SELECT department_id FROM hr_scope_grants WHERE actor_id=:actor"
+PERSONNEL = """
+    SELECT p.id, coalesce(e.full_name, p.prospect_name) AS display_name,
+           p.employee_id IS NOT NULL AS has_account, p.intake_reference, p.department_id,
+           d.name AS department_name, p.unit_id, u.name AS unit_name,
+           p.job_title_id, j.title AS job_title, p.version
+    FROM hr_personnel p JOIN departments d ON d.id=p.department_id
+    LEFT JOIN employees e ON e.id=p.employee_id
+    LEFT JOIN hr_org_units u ON u.id=p.unit_id
+    LEFT JOIN job_titles j ON j.id=p.job_title_id
+"""
+
+
+def ready(db):
+    if not db.scalar(text("SELECT to_regclass('public.hr_personnel') IS NOT NULL")):
+        raise HTTPException(503, "HR foundation requires migration 017. Contact your administrator.")
+
+
+def mappings(db, sql, **params):
+    return db.execute(text(sql), params).mappings()
+
+
+def scoped_record(db, table, record_id, actor, *, lock=False):
+    suffix = " FOR UPDATE" if lock else ""
+    row = mappings(db, f"SELECT * FROM {table} WHERE id=:id AND department_id IN ({SCOPED}){suffix}",
+                   id=record_id, actor=actor).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Record not found.")
+    return row
+
+
+def lock_scope(db, actor_id, department, permission):
+    actor = db.get(Employee, actor_id, populate_existing=True, with_for_update=True)
+    if not actor or not actor.is_active:
+        raise HTTPException(403, INACTIVE_ACCOUNT)
+    enforce_permission(actor, permission, detail="Permission denied")
+    if not db.scalar(text("""
+        SELECT sg.department_id FROM hr_scope_grants sg
+        JOIN departments d ON d.id=sg.department_id
+        WHERE sg.actor_id=:actor AND sg.department_id=:department AND d.is_active
+        FOR SHARE OF sg, d
+    """), {"actor": actor_id, "department": department}):
+        raise HTTPException(404, "Department not found or inactive.")
+
+
+def check_references(db, department, unit, title):
+    if unit is not None and not db.scalar(text("""
+        SELECT id FROM hr_org_units WHERE id=:id AND department_id=:department AND is_active FOR SHARE
+    """), {"id": unit, "department": department}):
+        raise HTTPException(422, "Select an active unit from this department.")
+    if title is not None and not db.scalar(text("""
+        SELECT id FROM job_titles WHERE id=:id AND is_active FOR SHARE
+    """), {"id": title}):
+        raise HTTPException(422, "Select an active job title.")
+
+
+def audit(db, actor, operation, fields, *, personnel=None, unit=None):
+    db.execute(text("""
+        INSERT INTO hr_audit_events(actor_id, operation, personnel_id, unit_id, changed_fields)
+        VALUES (:actor, :operation, :personnel, :unit, CAST(:fields AS text[]))
+    """), dict(actor=actor, operation=operation, personnel=personnel, unit=unit, fields=fields))
+
+
+def write(db, sql, params, duplicate_constraint):
+    try:
+        with db.begin_nested():
+            return mappings(db, sql, **params).one()
+    except IntegrityError as error:
+        if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == duplicate_constraint:
+            raise HTTPException(409, "This reference or name is already in use in the department.") from error
+        raise
+
+
+def details(db, actor, record_id):
+    row = mappings(db, PERSONNEL + f" WHERE p.id=:id AND p.department_id IN ({SCOPED})",
+                   id=record_id, actor=actor).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Record not found.")
+    episodes = mappings(db, """
+        SELECT starts_on, ends_before FROM hr_employment_episodes
+        WHERE personnel_id=:id ORDER BY starts_on DESC, id DESC
+    """, id=record_id).all()
+    return Details(**row, employment_episodes=episodes)
+
+
+@router.get("/personnel", response_model=Directory)
+def list_personnel(db: Db, actor: Reader, q: Annotated[str, Query(max_length=120)] = "",
+                   department_id: Positive | None = None, has_account: bool | None = None,
+                   cursor: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+                   limit: Annotated[int, Query(ge=1, le=50)] = 20):
+    ready(db)
+    pattern = "%" + q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    rows = mappings(db, PERSONNEL + f"""
+        WHERE p.id>:cursor AND p.department_id IN ({SCOPED})
+          AND (CAST(:department AS integer) IS NULL OR p.department_id=:department)
+          AND (CAST(:linked AS boolean) IS NULL OR (p.employee_id IS NOT NULL)=:linked)
+          AND (coalesce(e.full_name,p.prospect_name) ILIKE :pattern ESCAPE '!'
+               OR p.intake_reference ILIKE :pattern ESCAPE '!')
+        ORDER BY p.id LIMIT :limit
+    """, actor=actor.id, department=department_id, linked=has_account, pattern=pattern,
+        cursor=cursor, limit=limit + 1).all()
+    return Directory(records=rows[:limit], next_cursor=rows[limit - 1].id if len(rows) > limit else None)
+
+
+@router.get("/personnel/{record_id}", response_model=Details)
+def read_personnel(record_id: Positive, db: Db, actor: Reader):
+    ready(db)
+    return details(db, actor.id, record_id)
+
+
+@router.post("/personnel", status_code=201, response_model=Details)
+def create_personnel(payload: CreatePersonnel, db: Db, actor: Writer):
+    ready(db)
+    lock_scope(db, actor.id, payload.department_id, Permission.HR_PERSONNEL_WRITE)
+    check_references(db, payload.department_id, payload.unit_id, payload.job_title_id)
+    values = payload.model_dump()
+    row = write(db, """
+        INSERT INTO hr_personnel(department_id,intake_reference,prospect_name,unit_id,job_title_id)
+        VALUES (:department_id,:intake_reference,:prospect_name,:unit_id,:job_title_id) RETURNING id
+    """, values, "hr_personnel_department_id_intake_reference_key")
+    audit(db, actor.id, "personnel.create", list(values), personnel=row.id)
+    saved = details(db, actor.id, row.id)
+    db.commit()
+    return saved
+
+
+@router.patch("/personnel/{record_id}", response_model=Details)
+def update_personnel(record_id: Positive, payload: UpdatePersonnel, db: Db, actor: Writer):
+    ready(db)
+    current = scoped_record(db, "hr_personnel", record_id, actor.id)
+    lock_scope(db, actor.id, current.department_id, Permission.HR_PERSONNEL_WRITE)
+    current = scoped_record(db, "hr_personnel", record_id, actor.id, lock=True)
+    if current.employee_id == actor.id:
+        raise HTTPException(403, "You cannot edit your own personnel record.")
+    if current.version != payload.version:
+        raise HTTPException(409, "Record changed. Reload and try again.")
+    values = payload.model_dump(exclude={"version"})
+    changed = [key for key, value in values.items() if value != current[key]]
+    if changed:
+        check_references(db, current.department_id,
+                         payload.unit_id if "unit_id" in changed else None,
+                         payload.job_title_id if "job_title_id" in changed else None)
+        db.execute(text("""
+            UPDATE hr_personnel SET unit_id=:unit_id, job_title_id=:job_title_id, version=version+1 WHERE id=:id
+        """), {"id": record_id, **values})
+        audit(db, actor.id, "personnel.update", changed, personnel=record_id)
+    saved = details(db, actor.id, record_id)
+    db.commit()
+    return saved
+
+
+@router.get("/organization", response_model=Organization)
+def organization(db: Db, actor: Reader):
+    ready(db)
+    departments = mappings(db, f"""
+        SELECT id, name FROM departments WHERE id IN ({SCOPED}) ORDER BY name, id
+    """, actor=actor.id).all()
+    titles = mappings(db, "SELECT id, title AS name FROM job_titles WHERE is_active ORDER BY title, id").all() if departments else []
+    return Organization(departments=departments, titles=titles)
+
+
+@router.get("/organization/units", response_model=Units)
+def list_units(db: Db, actor: Reader, department_id: Positive,
+               cursor: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+               limit: Annotated[int, Query(ge=1, le=50)] = 20):
+    ready(db)
+    rows = mappings(db, f"""
+        SELECT id, name, department_id, is_active, version FROM hr_org_units
+        WHERE department_id=:department AND department_id IN ({SCOPED}) AND id>:cursor ORDER BY id LIMIT :limit
+    """, actor=actor.id, department=department_id, cursor=cursor, limit=limit + 1).all()
+    return Units(records=rows[:limit], next_cursor=rows[limit - 1].id if len(rows) > limit else None)
+
+
+@router.post("/organization/units", status_code=201, response_model=Unit)
+def create_unit(payload: CreateUnit, db: Db, actor: OrgWriter):
+    ready(db)
+    lock_scope(db, actor.id, payload.department_id, Permission.HR_ORGANIZATION_WRITE)
+    row = write(db, """
+        INSERT INTO hr_org_units(department_id,name) VALUES (:department_id,:name)
+        RETURNING id,name,department_id,is_active,version
+    """, payload.model_dump(), "hr_org_unit_name")
+    audit(db, actor.id, "unit.create", ["department_id", "name"], unit=row.id)
+    db.commit()
+    return row
+
+
+@router.patch("/organization/units/{unit_id}", response_model=Unit)
+def update_unit(unit_id: Positive, payload: UpdateUnit, db: Db, actor: OrgWriter):
+    ready(db)
+    current = scoped_record(db, "hr_org_units", unit_id, actor.id)
+    lock_scope(db, actor.id, current.department_id, Permission.HR_ORGANIZATION_WRITE)
+    current = scoped_record(db, "hr_org_units", unit_id, actor.id, lock=True)
+    if current.version != payload.version:
+        raise HTTPException(409, "Unit changed. Reload and try again.")
+    values = payload.model_dump(exclude={"version"})
+    changed = [key for key, value in values.items() if value != current[key]]
+    row = current
+    if changed:
+        row = write(db, """
+            UPDATE hr_org_units SET name=:name,is_active=:is_active,version=version+1
+            WHERE id=:id RETURNING id,name,department_id,is_active,version
+        """, {"id": unit_id, **values}, "hr_org_unit_name")
+        audit(db, actor.id, "unit.update", changed, unit=unit_id)
+    db.commit()
+    return row

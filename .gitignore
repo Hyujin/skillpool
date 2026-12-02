@@ -259,6 +259,7 @@ frontend/dist/
 !/backend/migrations/014_ppr_reviewer_designation_history.sql
 !/backend/migrations/015_employee_self_service_profile.sql
 !/backend/migrations/016_ppr_draft_discard.sql
+!/backend/migrations/017_hr_foundation.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md

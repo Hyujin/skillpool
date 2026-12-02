@@ -1,0 +1,81 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useSearchParams } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
+import { authFetch } from "../../api/authFetch";
+import HRFoundation from "./HRFoundation";
+
+vi.mock("../../api/authFetch", () => ({ authFetch: vi.fn() }));
+const fetchHr = vi.mocked(authFetch);
+const record = {
+  id: 4, display_name: "Fictional Person", has_account: false, intake_reference: "HR-001",
+  department_id: 2, department_name: "Operations", unit_id: null, unit_name: null,
+  job_title_id: null, job_title: null, version: 1, employment_episodes: [],
+};
+function json(value: unknown, status = 200) {
+  return new Response(JSON.stringify(value), { status });
+}
+function Workspace() {
+  const [params] = useSearchParams();
+  return <HRFoundation section={params.get("section") ?? ""} />;
+}
+function open(section: string) {
+  return render(<MemoryRouter initialEntries={[`/hr?section=${section}`]}><Workspace /></MemoryRouter>);
+}
+beforeEach(() => { fetchHr.mockReset(); });
+
+it("shows loading and the scoped empty state", async () => {
+  let finish!: (response: Response) => void;
+  fetchHr.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  open("personnel");
+  expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  await act(async () => finish(json({ records: [], next_cursor: null })));
+  expect(screen.getByText(/no personnel records/i)).toBeInTheDocument();
+});
+
+it("renders directory records and shows errors from detail access", async () => {
+  fetchHr.mockResolvedValueOnce(json({ records: [record], next_cursor: null }))
+    .mockResolvedValueOnce(json({ departments: [], titles: [] }))
+    .mockResolvedValueOnce(json({ detail: "Record not found." }, 404));
+  open("personnel");
+  await userEvent.click(await screen.findByRole("link", { name: "Fictional Person" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Record not found.");
+});
+
+it("validates intake, surfaces a duplicate error, then opens the created record", async () => {
+  fetchHr.mockImplementation(async (path, options) => {
+    if (path === "/hr/organization") return json({ departments: [{ id: 2, name: "Operations" }], titles: [] });
+    if (path.startsWith("/hr/organization/units")) return json({ records: [], next_cursor: null });
+    if (options?.method === "POST") {
+      expect(JSON.parse(String(options.body))).toEqual({
+        department_id: 2, prospect_name: "Fictional Person", intake_reference: "HR-001",
+        unit_id: null, job_title_id: null,
+      });
+      return fetchHr.mock.calls.filter(([, opts]) => opts?.method === "POST").length === 1
+        ? json({ detail: "This reference is already in use." }, 409)
+        : json(record, 201);
+    }
+    return json(record);
+  });
+  const user = userEvent.setup();
+  open("new");
+  const create = await screen.findByRole("button", { name: "Create record" });
+  await user.click(create);
+  expect(fetchHr.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  await user.type(screen.getByLabelText("Prospect name"), record.display_name);
+  await user.type(screen.getByLabelText("Intake reference"), record.intake_reference);
+  await user.selectOptions(screen.getByLabelText("Department"), "2");
+  await user.click(create);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/already in use/);
+  await user.click(create);
+  expect(await screen.findByRole("heading", { name: record.display_name })).toBeInTheDocument();
+  expect(screen.getByText("No login linked")).toBeInTheDocument();
+  expect(screen.getByText("Pre-employment record created.")).toHaveAttribute("role", "status");
+});
+
+it("shows a backend denial without rendering personnel", async () => {
+  fetchHr.mockResolvedValue(json({ detail: "Permission denied" }, 403));
+  open("personnel");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Permission denied");
+  expect(screen.queryByRole("link", { name: "Fictional Person" })).not.toBeInTheDocument();
+});
