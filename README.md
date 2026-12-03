@@ -82,6 +82,7 @@ and the intended database connection:
 | 016 | `backend/migrations/016_ppr_draft_discard.sql` | Adds audited discard using the PPR status check, uniqueness index, and trigger from 010 |
 | 017 | `backend/migrations/017_hr_foundation.sql` | Adds department-scoped HR intake, unit references, employment episode reads, and append-only mutation audit. Requires 004. See [Stage 11 setup](docs/STAGE11_HR_IMPLEMENTATION_PLAN.md#mission-1-operator-notes). |
 | 018 | `backend/migrations/018_hr_onboarding.sql` | Adds onboarding verification, account handoffs, and append-only events. Requires 017, with 013 required for issuing activation grants. |
+| 019 | `backend/migrations/019_hr_employment_lifecycle.sql` | Extends 017 episodes, adds effective-dated placement and immutable lifecycle events, and keeps account and staffing data intact. |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings

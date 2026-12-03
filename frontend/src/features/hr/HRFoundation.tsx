@@ -3,14 +3,17 @@ import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
 import { PersonnelOnboarding } from "./Onboarding";
+import EmploymentLifecycle from "./EmploymentLifecycle";
+import { employmentStatuses, lastEmployedDay } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
 type Unit = Choice & { department_id: number; is_active: boolean; version: number };
 type Organization = { departments: Choice[]; titles: Choice[] };
 type Personnel = {
-  id: number; display_name: string; has_account: boolean; intake_reference: string;
+  id: number; display_name: string; has_account: boolean; intake_reference: string | null;
   department_id: number; department_name: string; unit_id: number | null;
-  unit_name: string | null; job_title_id: number | null; job_title: string | null; version: number;
+  unit_name: string | null; job_title_id: number | null; job_title: string | null; version: number | null;
+  employment_status?: keyof typeof employmentStatuses; placement_managed?: boolean;
 };
 type Details = Personnel & { employment_episodes: { starts_on: string; ends_before: string | null }[] };
 type Page<T> = { records: T[]; next_cursor: number | null };
@@ -118,9 +121,12 @@ function Overview() {
 function PersonnelList({ records }: { records: Personnel[] }) {
   return <ul className="hr-records">{records.map(record => <li key={record.id}>
     <div><Link to={`/hr?section=record&id=${record.id}`}>{record.display_name}</Link>
-      <p className="hr-muted">{record.intake_reference} · {record.department_name}
+      <p className="hr-muted">{record.intake_reference && `${record.intake_reference} · `}{record.department_name}
         {record.unit_name && ` · ${record.unit_name}`}</p></div>
-    <span className="hr-badge">{record.has_account ? "Account linked" : "Pre-employment · No login"}</span>
+    <div className="hr-actions">
+      {record.employment_status && <span className="hr-badge">{employmentStatuses[record.employment_status]}</span>}
+      <span className="hr-badge">{record.has_account ? "Account linked" : "No account linked"}</span>
+    </div>
   </li>)}</ul>;
 }
 
@@ -147,7 +153,7 @@ function Directory() {
         setDepartment(event.target.value); setCursors([0]);
       }}><option value="">All authorized departments</option><Options choices={organization.data?.departments ?? []} /></select></label>
       <label>Account status<select value={status} onChange={event => { setStatus(event.target.value); setCursors([0]); }}>
-        <option value="">All statuses</option><option value="false">Pre-employment</option><option value="true">Account linked</option>
+        <option value="">All statuses</option><option value="false">No account linked</option><option value="true">Account linked</option>
       </select></label>
       <button>Search</button>
     </form>
@@ -228,31 +234,42 @@ function PersonnelForm({ organization, record, onSaved }: {
   </form>;
 }
 
-function RecordView({ id, organization, notice, onSaved }: {
-  id: string; organization: Organization; notice: string; onSaved: (text: string) => void;
+function RecordView({ id, organization, notice, onSaved, employment }: {
+  id: string; organization: Organization; notice: string; onSaved: (text: string) => void; employment: boolean;
 }) {
   const { data, error, reload } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
   const [showOnboarding, setShowOnboarding] = useState(false);
   if (!data) return <Feedback error={error} retry={reload} />;
+  if (employment) return <>
+    <Link to={`/hr?section=record&id=${encodeURIComponent(id)}`}>Back to personnel record</Link>
+    <h2>{data.display_name}</h2>
+    <EmploymentLifecycle id={id} departments={organization.departments} titles={organization.titles} />
+  </>;
   return <>
     <Link to="/hr?section=personnel">Back to personnel directory</Link>
     <h2>{data.display_name}</h2>
     {notice && <p role="status">{notice}</p>}
-    <dl className="hr-panel hr-summary"><dt>Intake reference</dt><dd>{data.intake_reference}</dd>
+    <dl className="hr-panel hr-summary">{data.intake_reference && <><dt>Intake reference</dt><dd>{data.intake_reference}</dd></>}
       <dt>Department</dt><dd>{data.department_name}</dd>
-      <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No login linked"}</dd></dl>
+      {data.employment_status && <><dt>Employment</dt><dd>{employmentStatuses[data.employment_status]}</dd></>}
+      <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No account linked"}</dd></dl>
     <h3>Organization details</h3>
-    <PersonnelForm key={`${id}-${data.version}`} organization={organization} record={data}
-      onSaved={() => { onSaved("Organization details saved."); reload(); }} />
+    {data.placement_managed ? <p>Manage unit and job title in the Employment workspace.</p> :
+      <PersonnelForm key={`${id}-${data.version}`} organization={organization} record={data}
+        onSaved={() => { onSaved("Organization details saved."); reload(); }} />}
     <h3>Employment history</h3>
     {data.employment_episodes.length ? <ul>{data.employment_episodes.map(episode =>
-      <li key={episode.starts_on}>{episode.starts_on} to {episode.ends_before ? `${episode.ends_before} (exclusive)` : "open-ended"}</li>)}</ul>
-      : <p>No verified employment episodes recorded.</p>}
-    <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
-      onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
-    <div id="personnel-onboarding">
-      {showOnboarding && <PersonnelOnboarding id={id} version={data.version} onIdentityChanged={reload} />}
-    </div>
+      <li key={episode.starts_on}>Start {episode.starts_on}
+        {episode.ends_before && ` · Last employed day ${lastEmployedDay(episode.ends_before)}`}</li>)}</ul>
+      : <p>No employment episodes to display.</p>}
+    <Link to={`/hr?section=employment&id=${data.id}`}>Manage employment</Link>
+    {data.intake_reference && data.version !== null && <>
+      <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
+        onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
+      <div id="personnel-onboarding">
+        {showOnboarding && <PersonnelOnboarding id={id} version={data.version} onIdentityChanged={reload} />}
+      </div>
+    </>}
   </>;
 }
 
@@ -323,12 +340,13 @@ export default function HRFoundation({ section }: { section: string }) {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<{ id: number; text: string }>();
   const id = params.get("id") ?? "";
-  const organizable = ["new", "record", "organization"].includes(section);
+  const organizable = ["new", "record", "organization", "employment"].includes(section);
   const { data, error, reload } = useResource<Organization>(organizable ? "/organization" : null);
   if (section === "personnel") return <Directory />;
   if (!organizable) return <Overview />;
   if (!data) return <Feedback error={error} retry={reload} />;
-  if (section === "record") return <RecordView key={id} id={id} organization={data}
+  if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}`} id={id} organization={data}
+    employment={section === "employment"}
     notice={String(notice?.id) === id ? notice?.text ?? "" : ""}
     onSaved={text => setNotice({ id: Number(id), text })} />;
   if (!data.departments.length) return <p>No departments are assigned to your HR account.</p>;

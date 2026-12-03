@@ -29,7 +29,7 @@ test("verified intake becomes an activated Employee account through administrato
     await page.getByLabel("Intake reference").fill(reference);
     await page.getByLabel("Department").selectOption({ label: "Browser Department" });
     await page.getByRole("button", { name: "Create record", exact: true }).click();
-    await page.getByText("No login linked", { exact: true }).waitFor();
+    await page.getByText("No account linked", { exact: true }).waitFor();
     const record = new URL(page.url());
     await page.getByRole("button", { name: "Onboarding", exact: true }).click();
     await page.getByLabel("Verified work email").fill(email);

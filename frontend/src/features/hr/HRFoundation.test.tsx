@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -23,6 +23,17 @@ function open(section: string) {
   return render(<MemoryRouter initialEntries={[`/hr?section=${section}`]}><Workspace /></MemoryRouter>);
 }
 beforeEach(() => { fetchHr.mockReset(); });
+
+it("shows active employment and missing account linkage independently", async () => {
+  fetchHr.mockImplementation(async path => path === "/hr/organization"
+    ? json({ departments: [], titles: [] })
+    : json({ records: [{ ...record, employment_status: "active", has_account: false }], next_cursor: null }));
+  open("personnel");
+  const row = within(await screen.findByRole("listitem"));
+  expect(row.getByText("Active employment", { exact: true })).toBeInTheDocument();
+  expect(row.getByText("No account linked", { exact: true })).toBeInTheDocument();
+  expect(row.queryByText("Pre-employment", { exact: true })).not.toBeInTheDocument();
+});
 
 it("shows loading and the scoped empty state", async () => {
   let finish!: (response: Response) => void;
@@ -73,7 +84,7 @@ it("validates intake, surfaces a duplicate error, then opens the created record"
   expect(await screen.findByRole("alert")).toHaveTextContent(/already in use/);
   await user.click(create);
   expect(await screen.findByRole("heading", { name: record.display_name })).toBeInTheDocument();
-  expect(screen.getByText("No login linked")).toBeInTheDocument();
+  expect(screen.getByText("No account linked")).toBeInTheDocument();
   expect(screen.getByText("Pre-employment record created.")).toHaveAttribute("role", "status");
 });
 

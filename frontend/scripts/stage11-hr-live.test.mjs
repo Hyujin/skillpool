@@ -58,7 +58,7 @@ test("disposable HR user creates an intake record through the live workspace", a
     const response = await creation;
     assert.equal(response.status(), 201);
     assert.equal((await response.json()).has_account, false);
-    await page.getByText("No login linked", { exact: true }).waitFor();
+    await page.getByText("No account linked", { exact: true }).waitFor();
     await page.getByRole("link", { name: "Back to personnel directory" }).click();
     await page.getByLabel("Search personnel").fill("Fictional browser intake");
     await page.getByRole("button", { name: "Search", exact: true }).click();

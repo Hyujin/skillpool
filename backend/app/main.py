@@ -40,6 +40,7 @@ from app.modules.performance import router as performance_router
 from app.modules.profile import router as profile_router
 from app.modules.hr import router as hr_router
 from app.modules.hr_onboarding import router as hr_onboarding_router
+from app.modules.hr_employment import router as hr_employment_router
 # [END] APP-008
 
 
@@ -65,6 +66,7 @@ app.include_router(performance_router)
 app.include_router(profile_router)
 app.include_router(hr_router)
 app.include_router(hr_onboarding_router)
+app.include_router(hr_employment_router)
 
 # [END] APP-002
 

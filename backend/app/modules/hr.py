@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import Permission, enforce_permission
 from app.modules.auth.router import INACTIVE_ACCOUNT, get_db, require_permission
+from app.modules import hr_scope
+from app.modules.hr_scope import SCOPED
 from app.shared.models import Employee
 
 
@@ -87,14 +89,16 @@ class Personnel(BaseModel):
     id: int
     display_name: str
     has_account: bool
-    intake_reference: str
+    intake_reference: str | None
     department_id: int
     department_name: str
     unit_id: int | None
     unit_name: str | None
     job_title_id: int | None
     job_title: str | None
-    version: int
+    version: int | None
+    employment_status: str
+    placement_managed: bool
 
 
 class Episode(BaseModel):
@@ -116,17 +120,42 @@ class Units(BaseModel):
     next_cursor: int | None
 
 
-SCOPED = "SELECT department_id FROM hr_scope_grants WHERE actor_id=:actor"
-PERSONNEL = """
-    SELECT p.id, coalesce(e.full_name, p.prospect_name) AS display_name,
-           p.employee_id IS NOT NULL AS has_account, p.intake_reference, p.department_id,
-           d.name AS department_name, p.unit_id, u.name AS unit_name,
-           p.job_title_id, j.title AS job_title, p.version
-    FROM hr_personnel p JOIN departments d ON d.id=p.department_id
-    LEFT JOIN employees e ON e.id=p.employee_id
-    LEFT JOIN hr_org_units u ON u.id=p.unit_id
-    LEFT JOIN job_titles j ON j.id=p.job_title_id
-"""
+def personnel_query(enabled):
+    managed = "placement.id IS NOT NULL" if enabled else "false"
+    unit = f"CASE WHEN {managed} THEN placement.unit_id ELSE p.unit_id END" if enabled else "p.unit_id"
+    title = f"CASE WHEN {managed} THEN placement.job_title_id ELSE p.job_title_id END" if enabled else "p.job_title_id"
+    return f"""
+        SELECT p.id, coalesce(e.full_name,p.prospect_name) AS display_name, p.employee_id,
+               p.employee_id IS NOT NULL AS has_account,
+               CASE WHEN p.department_id IN ({SCOPED}) THEN p.intake_reference END AS intake_reference,
+               p.department_id AS intake_department_id, {hr_scope.department(enabled)} AS department_id,
+               d.name AS department_name, {unit} AS unit_id, u.name AS unit_name,
+               {title} AS job_title_id, j.title AS job_title,
+               CASE WHEN p.department_id IN ({SCOPED}) THEN p.version END AS version, p.prospect_name,
+               ({hr_scope.status(enabled)}) AS employment_status, {managed} AS placement_managed
+        FROM hr_personnel p {hr_scope.scope_joins(enabled)}
+        JOIN departments d ON d.id={hr_scope.department(enabled)}
+        LEFT JOIN employees e ON e.id=p.employee_id
+        LEFT JOIN hr_org_units u ON u.id=({unit})
+        LEFT JOIN job_titles j ON j.id=({title})
+    """
+
+
+def personnel_scope(db, actor, record_id, *, lock=False):
+    enabled = hr_scope.has_lifecycle(db)
+    day = hr_scope.today(db)
+    query = personnel_query(enabled) + f" WHERE p.id=:id AND {hr_scope.department(enabled)} IN ({SCOPED})"
+    params = dict(id=record_id, actor=actor, day=day)
+    if mappings(db, query, **params).one_or_none() is None:
+        raise HTTPException(404, "Record not found.")
+    suffix = " FOR UPDATE" if lock else " FOR SHARE"
+    db.scalar(text("SELECT id FROM hr_personnel WHERE id=:id" + suffix), {"id": record_id})
+    row = mappings(db, query, **params).one_or_none()
+    if row is None or not db.scalar(text("""
+        SELECT 1 FROM hr_scope_grants WHERE actor_id=:actor AND department_id=:department FOR SHARE
+    """), {"actor": actor, "department": row.department_id}):
+        raise HTTPException(404, "Record not found.")
+    return row
 
 
 def ready(db):
@@ -147,11 +176,15 @@ def scoped_record(db, table, record_id, actor, *, lock=False):
     return row
 
 
-def lock_scope(db, actor_id, department, permission):
+def lock_actor(db, actor_id, permission):
     actor = db.get(Employee, actor_id, populate_existing=True, with_for_update=True)
     if not actor or not actor.is_active:
         raise HTTPException(403, INACTIVE_ACCOUNT)
     enforce_permission(actor, permission, detail="Permission denied")
+
+
+def lock_scope(db, actor_id, department, permission):
+    lock_actor(db, actor_id, permission)
     if not db.scalar(text("""
         SELECT sg.department_id FROM hr_scope_grants sg
         JOIN departments d ON d.id=sg.department_id
@@ -190,14 +223,12 @@ def write(db, sql, params, duplicate_constraint):
 
 
 def details(db, actor, record_id):
-    row = mappings(db, PERSONNEL + f" WHERE p.id=:id AND p.department_id IN ({SCOPED})",
-                   id=record_id, actor=actor).one_or_none()
-    if row is None:
-        raise HTTPException(404, "Record not found.")
-    episodes = mappings(db, """
-        SELECT starts_on, ends_before FROM hr_employment_episodes
-        WHERE personnel_id=:id ORDER BY starts_on DESC, id DESC
-    """, id=record_id).all()
+    row = personnel_scope(db, actor, record_id)
+    episodes = mappings(db, f"""
+        SELECT starts_on, ends_before FROM hr_employment_episodes e
+        WHERE personnel_id=:id AND ({hr_scope.episode_visibility(hr_scope.has_lifecycle(db))})
+        ORDER BY starts_on DESC, id DESC
+    """, id=record_id, actor=actor, intake=row.intake_department_id).all()
     return Details(**row, employment_episodes=episodes)
 
 
@@ -208,15 +239,17 @@ def list_personnel(db: Db, actor: Reader, q: Annotated[str, Query(max_length=120
                    limit: Annotated[int, Query(ge=1, le=50)] = 20):
     ready(db)
     pattern = "%" + q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
-    rows = mappings(db, PERSONNEL + f"""
-        WHERE p.id>:cursor AND p.department_id IN ({SCOPED})
-          AND (CAST(:department AS integer) IS NULL OR p.department_id=:department)
+    enabled = hr_scope.has_lifecycle(db)
+    scope = hr_scope.department(enabled)
+    rows = mappings(db, personnel_query(enabled) + f"""
+        WHERE p.id>:cursor AND {scope} IN ({SCOPED})
+          AND (CAST(:department AS integer) IS NULL OR {scope}=:department)
           AND (CAST(:linked AS boolean) IS NULL OR (p.employee_id IS NOT NULL)=:linked)
           AND (coalesce(e.full_name,p.prospect_name) ILIKE :pattern ESCAPE '!'
-               OR p.intake_reference ILIKE :pattern ESCAPE '!')
+               OR (p.department_id IN ({SCOPED}) AND p.intake_reference ILIKE :pattern ESCAPE '!'))
         ORDER BY p.id LIMIT :limit
     """, actor=actor.id, department=department_id, linked=has_account, pattern=pattern,
-        cursor=cursor, limit=limit + 1).all()
+        cursor=cursor, limit=limit + 1, day=hr_scope.today(db)).all()
     return Directory(records=rows[:limit], next_cursor=rows[limit - 1].id if len(rows) > limit else None)
 
 
@@ -245,9 +278,11 @@ def create_personnel(payload: CreatePersonnel, db: Db, actor: Writer):
 @router.patch("/personnel/{record_id}", response_model=Details)
 def update_personnel(record_id: Positive, payload: UpdatePersonnel, db: Db, actor: Writer):
     ready(db)
-    current = scoped_record(db, "hr_personnel", record_id, actor.id)
+    lock_actor(db, actor.id, Permission.HR_PERSONNEL_WRITE)
+    current = personnel_scope(db, actor.id, record_id, lock=True)
     lock_scope(db, actor.id, current.department_id, Permission.HR_PERSONNEL_WRITE)
-    current = scoped_record(db, "hr_personnel", record_id, actor.id, lock=True)
+    if current.placement_managed:
+        raise HTTPException(409, "Use the employment workflow to change placement.")
     if current.employee_id == actor.id:
         raise HTTPException(403, "You cannot edit your own personnel record.")
     if current.version != payload.version:

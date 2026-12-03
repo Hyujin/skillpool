@@ -13,7 +13,7 @@ from app.modules.auth.accounts import (
     AccountInput, PENDING_PASSWORD, SYNTHETIC_DOMAIN, email_key, provision, require_activation_schema,
 )
 from app.modules.auth.router import INACTIVE_ACCOUNT, require_permission
-from app.modules.hr import Db, Input, Positive, PrivateRoute, ProspectName, audit, lock_scope, mappings, scoped_record
+from app.modules.hr import Db, Input, Positive, PrivateRoute, ProspectName, audit, lock_actor, lock_scope, mappings, personnel_scope
 from app.shared.models import Employee
 
 router = APIRouter(tags=["HR onboarding"], route_class=PrivateRoute)
@@ -173,13 +173,15 @@ def expect_version(row, version):
 
 def hr_record(db, actor, record_id, permission=None):
     ready(db)
-    row = scoped_record(db, "hr_personnel", record_id, actor.id)
-    if permission is None:
-        return row
-    lock_scope(db, actor.id, row.department_id, permission)
-    row = scoped_record(db, "hr_personnel", record_id, actor.id, lock=True)
-    if row.employee_id is not None:
-        raise HTTPException(409, "This personnel record already has an account.")
+    if permission:
+        lock_actor(db, actor.id, permission)
+    row = personnel_scope(db, actor.id, record_id, lock=permission is not None)
+    if row.intake_reference is None:
+        raise HTTPException(404, "Record not found.")
+    if permission:
+        lock_scope(db, actor.id, row.department_id, permission)
+        if row.employee_id is not None:
+            raise HTTPException(409, "This personnel record already has an account.")
     return row
 
 

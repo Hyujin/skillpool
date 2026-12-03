@@ -2,9 +2,31 @@
 
 # Stage 11 implementation and acceptance plan
 
-## Mission 2 implementation status
+## Mission 3 implementation status
+
+Mission 3 extends the existing HR employment episodes with classification, effective-dated placements, and append-only lifecycle events. A separate employment version preserves onboarding verification across employment changes. Apply migration 019 after 017 and 018 through the documented versioned `psql -X -v ON_ERROR_STOP=1` procedure, after separate target authorization and a verified backup. The migration is transactional and performs no legacy reconciliation. If it fails, PostgreSQL rolls back the migration transaction. If an application rollback is needed after a successful rollout, preserve the new history tables and disable the new workflow through the preceding application release.
+
+The HR personnel detail links to the Employment view. Commencement may record an official past date or schedule a future date. Separation uses the first day no longer employed, so a prior episode and rehire can share a boundary under half-open ranges. Transfers and separation require dates on or after the Asia/Manila business date and follow any recorded placements. Scheduled changes take effect by date, with no worker or status rewrite. Rehire requires a prior episode already separated as of the business date. Mission 3 never changes application accounts, project assignments, or PPR records.
+
+Personnel access follows the effective placement. An approved transfer requires authority over its source and destination and changes access when it takes effect. Without a current episode the workspace uses the scheduled placement, the last separated placement, or the intake department when no placement is recorded. Historical grants are unnecessary for current-employment actions. Intake identifiers and onboarding records also require the intake department grant. An actor who loses current scope receives the same absence response as for an unknown record.
+
+History filters by department before pagination. Placements omit onward dates when the next placement is restricted. Events referencing an ungranted placement are omitted, and actor IDs and free-text reasons are withheld from events in partially visible episodes. Whole-episode history is shown only when all its placements are visible. Current summaries can omit the whole-episode start, classification or end when the corresponding placement is restricted. Employment write versions are opaque tokens, and the directory reports employment independently of account linkage. Placement snapshots retain their recorded names. Employment history displays the last employed day and placement history explicitly labels the exclusive end.
+
+Separation follow-up exposes a potential staffing conflict as a boolean and does not reveal project identity. Existing staffing and recurring PPR continue to read `employee_employment`; publishing HR facts to that legacy snapshot, accounting for gaps between episodes in PPR eligibility, and legacy reconciliation require separate review.
+
+The API base is `/hr/personnel/{record_id}/employment`. GET returns dated status, the selected episode and placement, the current employment version, and follow-up flags. GET `/history` pages episodes, placements or events by an exclusive `before` cursor. POST `/commence`, `/rehire`, `/{episode_id}/move`, and `/{episode_id}/separate` require the expected employment version and an effective date. The service uses existing HR personnel permissions and rechecks department grants under transaction locks.
+
+The normal CI suite discovers the lifecycle API tests. A dedicated CI step enables the independent-connection races on the job's disposable PostgreSQL service. To reproduce browser acceptance, clone a freshly bootstrapped disposable test database as `teyvatcore_m3_browser` on a separate loopback port. Set the API database variables, `TEST_DISPOSABLE_POSTGRES=1`, a private fixture password in `STAGE11_BROWSER_PASSWORD`, and `STAGE11_EMPLOYMENT_CLOCK` to a writable temporary file containing `2026-12-04`. Run `python -m tests.stage11_employment_browser` from the backend and start Vite on 55171 with the API on 55180. Then run `node --test scripts/stage11-employment-live.test.mjs` with the usual acceptance URL variables and the same password and clock path. The test clock runs only in the disposable browser process and is restored at the end of the test.
+
+Mission 3 verification on disposable PostgreSQL recorded 1,168 backend passes and two unrelated skips for live Gemma and Windows symlink privileges. All 163 frontend tests passed. The browser scenario verified commencement, transfer, scheduled separation becoming effective, rehire on the same identity, history continuity, and denial of Manager access.
+
+Final scope-policy verification passed 1,168 backend tests with the same two skips, 43 focused backend regressions, 165 frontend tests, and three disposable browser journeys covering lifecycle, onboarding, and intake. Destination-only access and source-only denial were verified across the transfer boundary.
+
+## HR Workspace stabilization
 
 The stabilization pass adds a scoped HR Overview with bounded personnel and unit previews, directory filters backed by the existing query parameters, and clearer intake, organization and onboarding states. Overview does not infer full-roster totals, recency, or department-wide verification and handoff totals from paginated data. Record-level onboarding continues to show verification, handoff, linkage and account activation separately from employment history.
+
+## Mission 2 implementation status
 
 Mission 2 delivers verification, administrator handoff and secure account linkage from Batch 2. Apply 018 after 017, with 013 required for issuing activation grants. Preserve existing department grant provisioning. On a separately authorized rollout use the normal versioned procedure and verify a recoverable backup. Keep HR and Administrator access separate. Employment writes, snapshot publication, employee correction requests, historical reconciliation, and a dedicated employee-facing onboarding view remain future work.
 
