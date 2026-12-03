@@ -26,7 +26,9 @@ beforeEach(() => { fetchHr.mockReset(); });
 
 it("shows loading and the scoped empty state", async () => {
   let finish!: (response: Response) => void;
-  fetchHr.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  fetchHr.mockImplementation(path => path === "/hr/organization"
+    ? Promise.resolve(json({ departments: [], titles: [] }))
+    : new Promise(resolve => { finish = resolve; }));
   open("personnel");
   expect(screen.getByRole("status")).toHaveTextContent("Loading");
   await act(async () => finish(json({ records: [], next_cursor: null })));
@@ -34,9 +36,11 @@ it("shows loading and the scoped empty state", async () => {
 });
 
 it("renders directory records and shows errors from detail access", async () => {
-  fetchHr.mockResolvedValueOnce(json({ records: [record], next_cursor: null }))
-    .mockResolvedValueOnce(json({ departments: [], titles: [] }))
-    .mockResolvedValueOnce(json({ detail: "Record not found." }, 404));
+  fetchHr.mockImplementation(async path => {
+    if (path === "/hr/organization") return json({ departments: [], titles: [] });
+    if (path.startsWith("/hr/personnel?")) return json({ records: [record], next_cursor: null });
+    return json({ detail: "Record not found." }, 404);
+  });
   open("personnel");
   await userEvent.click(await screen.findByRole("link", { name: "Fictional Person" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Record not found.");
@@ -74,8 +78,35 @@ it("validates intake, surfaces a duplicate error, then opens the created record"
 });
 
 it("shows a backend denial without rendering personnel", async () => {
-  fetchHr.mockResolvedValue(json({ detail: "Permission denied" }, 403));
+  fetchHr.mockImplementation(async () => json({ detail: "Permission denied" }, 403));
   open("personnel");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Permission denied");
+  expect((await screen.findAllByRole("alert")).every(alert => alert.textContent?.includes("Permission denied"))).toBe(true);
   expect(screen.queryByRole("link", { name: "Fictional Person" })).not.toBeInTheDocument();
+});
+
+it("labels scoped dashboard data as a preview and routes to the directory", async () => {
+  fetchHr.mockImplementation(async path => path === "/hr/organization"
+    ? json({ departments: [{ id: 2, name: "Operations" }], titles: [] })
+    : json({ records: path.startsWith("/hr/personnel") ? [record] : [], next_cursor: 4 }));
+  open("overview");
+  expect(await screen.findByRole("option", { name: "Operations" })).toBeInTheDocument();
+  expect(await screen.findByText("More records are available in the directory.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: "Open personnel directory" }));
+  expect(await screen.findByRole("heading", { name: "Personnel directory" })).toBeInTheDocument();
+});
+
+it("uses scoped filters and paging, and resets the cursor on filter changes", async () => {
+  fetchHr.mockImplementation(async path => path === "/hr/organization"
+    ? json({ departments: [{ id: 2, name: "Operations" }], titles: [] })
+    : json({ records: [record], next_cursor: path.includes("cursor=4") ? null : 4 }));
+  const user = userEvent.setup();
+  open("personnel");
+  await user.click(await screen.findByRole("button", { name: "Next" }));
+  await screen.findByRole("link", { name: record.display_name });
+  await user.selectOptions(screen.getByLabelText("Filter by department"), "2");
+  await user.selectOptions(screen.getByLabelText("Account status"), "false");
+  await user.type(screen.getByLabelText("Search personnel"), "Fictional");
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  expect(fetchHr).toHaveBeenCalledWith("/hr/personnel?q=Fictional&cursor=0&department_id=2&has_account=false",
+    expect.objectContaining({ signal: expect.any(AbortSignal) }));
 });

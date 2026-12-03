@@ -111,14 +111,19 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
     });
   }
 
-  return <section className="hr-fields">
+  return <section className="hr-panel hr-onboarding">
     <h3>Onboarding</h3>
-    <dl>
-      <dt>Identity verification</dt><dd>{data.verified && data.version === version ? "Verified" : "Verification required"}</dd>
-      <dt>Account handoff</dt><dd>{state ?? "Not submitted"} {label(handoff?.reason)}</dd>
-      <dt>Account access</dt><dd>{accountLabels[data.account_status]}</dd>
-    </dl>
-    <p>Account activation and employment status are separate. Employment history is shown above.</p>
+    <ol className="hr-steps" aria-label="Onboarding progress">
+      <li><strong>Personnel record</strong><span>Created</span></li>
+      <li><strong>Identity verification</strong><span>{data.verified && data.version === version ? "Verified" : "Verification required"}</span></li>
+      <li><strong>Account handoff</strong><span>{state ? state[0].toUpperCase() + state.slice(1) : "Not submitted"}</span>
+        {label(handoff?.reason) && <small>{label(handoff?.reason)}</small>}</li>
+      <li><strong>Administrator review</strong><span>{state === "pending" ? "Awaiting decision" :
+        handoff?.state === "linked" ? "Approved" : "See handoff history"}</span></li>
+      <li><strong>Account linkage</strong><span>{linked ? "Linked" : "No account linked"}</span></li>
+      <li><strong>Account activation</strong><span>{linked ? accountLabels[data.account_status] : "No account to activate"}</span></li>
+    </ol>
+    <p className="hr-muted"><strong>Employment status</strong> is separate from account activation. See Employment history above.</p>
     {!linked && <>
       <form className="hr-fields" onSubmit={event => {
         event.preventDefault();
@@ -129,10 +134,12 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
           refresh();
         });
       }}>
+        <h4>Correct prospect details</h4>
         <label>Prospect name<input name="name" required maxLength={150} defaultValue={data.prospect_name ?? ""} /></label>
         <button disabled={action.busy}>Save identity correction</button>
       </form>
       <form className="hr-fields" onSubmit={verify}>
+        <h4>Verify identity</h4>
         <label>Verified work email<input name="email" inputMode="email" required maxLength={255}
           defaultValue={data.verification?.work_email} /></label>
         <label>Verification method<select name="method"><option value="in_person">In person</option>

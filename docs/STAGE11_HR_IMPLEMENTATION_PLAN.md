@@ -4,6 +4,8 @@
 
 ## Mission 2 implementation status
 
+The stabilization pass adds a scoped HR Overview with bounded personnel and unit previews, directory filters backed by the existing query parameters, and clearer intake, organization and onboarding states. Overview does not infer full-roster totals, recency, or department-wide verification and handoff totals from paginated data. Record-level onboarding continues to show verification, handoff, linkage and account activation separately from employment history.
+
 Mission 2 delivers verification, administrator handoff and secure account linkage from Batch 2. Apply 018 after 017, with 013 required for issuing activation grants. Preserve existing department grant provisioning. On a separately authorized rollout use the normal versioned procedure and verify a recoverable backup. Keep HR and Administrator access separate. Employment writes, snapshot publication, employee correction requests, historical reconciliation, and a dedicated employee-facing onboarding view remain future work.
 
 For the Mission 2 live browser test, use the same isolated UI and API ports described below, with migration 018 applied to a fresh disposable browser database. In addition to the fictional HR account, provision `stage11-admin@example.com` as an administrator and `stage11-other@example.com` as HR in a different granted department. Run `node --test scripts/stage11-onboarding-live.test.mjs` using the existing acceptance environment variables.

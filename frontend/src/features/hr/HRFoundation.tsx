@@ -70,28 +70,94 @@ function Options({ choices }: { choices: Choice[] }) {
   return <>{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</>;
 }
 
+function Overview() {
+  const organization = useResource<Organization>("/organization");
+  const personnel = useResource<Page<Personnel>>("/personnel?limit=5");
+  const departments = organization.data?.departments;
+  const [chosenDepartment, setChosenDepartment] = useState("");
+  const unitDepartment = chosenDepartment || String(departments?.[0]?.id ?? "");
+  const units = useResource<Page<Unit>>(unitDepartment
+    ? `/organization/units?department_id=${unitDepartment}&limit=5` : null);
+  return <>
+    <header className="hr-heading"><div><h2>Overview</h2>
+      <p>Manage personnel intake, onboarding and organizational units in your assigned departments.</p></div>
+      <Link className="hr-primary" to="/hr?section=new">Create pre-employment record</Link>
+    </header>
+    <div className="hr-grid">
+      <section className="hr-panel">
+        <h3>Authorized departments</h3>
+        {!departments ? <Feedback error={organization.error} retry={organization.reload} /> : <>
+          <p className="hr-metric">{departments.length}</p>
+          {departments.length ? <ul>{departments.map(department => <li key={department.id}>{department.name}</li>)}</ul>
+            : <p>No departments are assigned to your HR account.</p>}
+        </>}
+        {!!departments?.length && <>
+          <label>Preview units by department<select value={unitDepartment}
+            onChange={event => setChosenDepartment(event.target.value)}><Options choices={departments} /></select></label>
+          {!units.data ? <Feedback error={units.error} retry={units.reload} /> : <>
+            {units.data.records.length ? <ul>{units.data.records.map(unit => <li key={unit.id}>{unit.name}
+              {" · "}{unit.is_active ? "Active" : "Inactive"}</li>)}</ul> : <p>No units recorded.</p>}
+            {units.data.next_cursor !== null && <p className="hr-muted">Showing the first {units.data.records.length} units.</p>}
+          </>}
+        </>}
+        <Link to="/hr?section=organization">Manage organizational units</Link>
+      </section>
+      <section className="hr-panel">
+        <h3>Personnel preview</h3>
+        {!personnel.data ? <Feedback error={personnel.error} retry={personnel.reload} /> : <>
+          {personnel.data.records.length ? <PersonnelList records={personnel.data.records} /> :
+            <p>No personnel records found in your scope.</p>}
+          {personnel.data.next_cursor !== null && <p className="hr-muted">More records are available in the directory.</p>}
+        </>}
+        <Link to="/hr?section=personnel">Open personnel directory</Link>
+      </section>
+    </div>
+  </>;
+}
+
+function PersonnelList({ records }: { records: Personnel[] }) {
+  return <ul className="hr-records">{records.map(record => <li key={record.id}>
+    <div><Link to={`/hr?section=record&id=${record.id}`}>{record.display_name}</Link>
+      <p className="hr-muted">{record.intake_reference} · {record.department_name}
+        {record.unit_name && ` · ${record.unit_name}`}</p></div>
+    <span className="hr-badge">{record.has_account ? "Account linked" : "Pre-employment · No login"}</span>
+  </li>)}</ul>;
+}
+
 function Directory() {
+  const organization = useResource<Organization>("/organization");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+  const [status, setStatus] = useState("");
   const [cursors, setCursors] = useState([0]);
+  const filters = new URLSearchParams({ q: query, cursor: String(cursors.at(-1)) });
+  if (department) filters.set("department_id", department);
+  if (status) filters.set("has_account", status);
   const { data, error, reload } = useResource<Page<Personnel>>(
-    `/personnel?q=${encodeURIComponent(query)}&cursor=${cursors.at(-1)}`,
+    `/personnel?${filters}`,
   );
   return <>
-    <div className="hr-actions"><h2>Personnel directory</h2><Link to="/hr?section=new">Create pre-employment record</Link></div>
+    <header className="hr-heading"><div><h2>Personnel directory</h2><p>Find prospects and linked personnel in your departments.</p></div>
+      <Link className="hr-primary" to="/hr?section=new">Create pre-employment record</Link></header>
+    <section className="hr-panel" aria-label="Personnel results">
     <form className="hr-actions" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); setCursors([0]); }}>
       <label>Search personnel<input maxLength={120} value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label>Filter by department<select value={department} disabled={!organization.data} onChange={event => {
+        setDepartment(event.target.value); setCursors([0]);
+      }}><option value="">All authorized departments</option><Options choices={organization.data?.departments ?? []} /></select></label>
+      <label>Account status<select value={status} onChange={event => { setStatus(event.target.value); setCursors([0]); }}>
+        <option value="">All statuses</option><option value="false">Pre-employment</option><option value="true">Account linked</option>
+      </select></label>
       <button>Search</button>
     </form>
+    {organization.error && <Feedback error={organization.error} retry={organization.reload} />}
     {!data ? <Feedback error={error} retry={reload} /> : <>
-      {data.records.length === 0 ? <p>No personnel records found in your scope.</p> :
-        <ul className="hr-records">{data.records.map(record => <li key={record.id}>
-          <Link to={`/hr?section=record&id=${record.id}`}>{record.display_name}</Link>
-          <span>{record.intake_reference} · {record.department_name}</span>
-          <span>{record.has_account ? "Account linked" : "Pre-employment · No login"}</span>
-        </li>)}</ul>}
+      {data.records.length === 0 ? <p>No personnel records found in your scope{query || department || status ? " for these filters." : "."}</p>
+        : <PersonnelList records={data.records} />}
       <Pagination history={cursors} setHistory={setCursors} next={data.next_cursor} />
     </>}
+    </section>
   </>;
 }
 
@@ -126,20 +192,23 @@ function PersonnelForm({ organization, record, onSaved }: {
     finally { setBusy(false); }
   }
 
-  return <form className="hr-fields" onSubmit={submit}>
+  return <form className="hr-fields hr-panel" onSubmit={submit}>
     {!record && <>
-      <p>Creating a personnel record does not create or activate a login.</p>
+      <h3>Prospect details</h3>
+      <p className="hr-muted">Creating a personnel record does not create or activate a login.</p>
+      <p className="hr-muted">Prospect name, intake reference and department are required.</p>
       <label>Prospect name<input name="name" required pattern=".*\S.*" maxLength={150} /></label>
       <label>Intake reference<input name="reference" required pattern={"[A-Za-z0-9][A-Za-z0-9\\-]{2,39}"} maxLength={40}
         aria-describedby="hr-reference-help" /></label>
       <small id="hr-reference-help">Use 3–40 letters, digits or hyphens, starting with a letter or digit.</small>
+      <h3>Organization</h3>
       <label>Department<select required value={department} onChange={event => {
         setDepartment(event.target.value); setUnit(""); setUnitPages([0]);
       }}>
         <option value="">Select department</option><Options choices={organization.departments} />
       </select></label>
     </>}
-    <label>Unit<select value={unit} disabled={!department || !units.data} onChange={event => setUnit(event.target.value)}>
+    <label>Unit <small>Optional</small><select value={unit} disabled={!department || !units.data} onChange={event => setUnit(event.target.value)}>
       <option value="">No unit selected</option>
       {unit && !activeUnits.some(item => String(item.id) === unit) &&
         <option value={unit}>{unit === String(record?.unit_id) ? record?.unit_name : "Selected unit"}</option>}
@@ -148,14 +217,14 @@ function PersonnelForm({ organization, record, onSaved }: {
     {department && !units.data && <Feedback error={units.error} retry={units.reload} />}
     {units.data && (unitPages.length > 1 || units.data.next_cursor !== null) &&
       <Pagination history={unitPages} setHistory={setUnitPages} next={units.data.next_cursor} />}
-    <label>Job title<select value={title} onChange={event => setTitle(event.target.value)}>
+    <label>Job title <small>Optional</small><select value={title} onChange={event => setTitle(event.target.value)}>
       <option value="">No job title selected</option>
       {record?.job_title_id && !organization.titles.some(item => item.id === record.job_title_id) &&
         <option value={record.job_title_id}>{record.job_title} (current)</option>}
       <Options choices={organization.titles} />
     </select></label>
     {error && <p role="alert">{error}</p>}
-    <button disabled={busy}>{busy ? "Saving…" : record ? "Save organization details" : "Create record"}</button>
+    <button className="hr-primary" disabled={busy}>{busy ? "Saving…" : record ? "Save organization details" : "Create record"}</button>
   </form>;
 }
 
@@ -169,7 +238,7 @@ function RecordView({ id, organization, notice, onSaved }: {
     <Link to="/hr?section=personnel">Back to personnel directory</Link>
     <h2>{data.display_name}</h2>
     {notice && <p role="status">{notice}</p>}
-    <dl><dt>Intake reference</dt><dd>{data.intake_reference}</dd>
+    <dl className="hr-panel hr-summary"><dt>Intake reference</dt><dd>{data.intake_reference}</dd>
       <dt>Department</dt><dd>{data.department_name}</dd>
       <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No login linked"}</dd></dl>
     <h3>Organization details</h3>
@@ -196,6 +265,8 @@ function UnitForm({ department, unit, onSaved }: { department: string; unit?: Un
     const form = event.currentTarget;
     const fields = new FormData(form);
     const name = String(fields.get("unitName")).trim();
+    if (unit && unit.is_active !== fields.has("active") &&
+      !window.confirm(`${unit.is_active ? "Deactivate" : "Reactivate"} ${unit.name}?`)) return;
     setBusy(true);
     setError("");
     try {
@@ -225,7 +296,8 @@ function OrganizationView({ organization }: { organization: Organization }) {
     department ? `/organization/units?department_id=${department}&cursor=${cursors.at(-1)}` : null,
   );
   return <>
-    <h2>Organization</h2>
+    <header className="hr-heading"><div><h2>Organization</h2><p>View and manage units in an authorized department.</p></div></header>
+    <section className="hr-panel">
     <label>Department<select value={department} onChange={event => { setDepartment(event.target.value); setCursors([0]); setNotice(""); }}>
       <option value="">Select department</option><Options choices={organization.departments} />
     </select></label>
@@ -235,11 +307,15 @@ function OrganizationView({ organization }: { organization: Organization }) {
       {!data ? <Feedback error={error} retry={reload} /> : <>
         {data.records.length === 0 && <p>No units recorded.</p>}
         <ul className="hr-records">{data.records.map(unit => <li key={`${unit.id}-${unit.version}`}>
-          <UnitForm department={department} unit={unit} onSaved={() => { setNotice("Unit saved."); reload(); }} />
+          <div><strong>{unit.name}</strong> <span className="hr-badge">{unit.is_active ? "Active" : "Inactive"}</span></div>
+          <details><summary>Edit unit</summary>
+            <UnitForm department={department} unit={unit} onSaved={() => { setNotice("Unit saved."); reload(); }} />
+          </details>
         </li>)}</ul>
         <Pagination history={cursors} setHistory={setCursors} next={data.next_cursor} />
       </>}
     </>}
+    </section>
   </>;
 }
 
@@ -250,14 +326,15 @@ export default function HRFoundation({ section }: { section: string }) {
   const organizable = ["new", "record", "organization"].includes(section);
   const { data, error, reload } = useResource<Organization>(organizable ? "/organization" : null);
   if (section === "personnel") return <Directory />;
-  if (!organizable) return <p>Open the personnel directory or manage organizational units in your assigned departments.</p>;
+  if (!organizable) return <Overview />;
   if (!data) return <Feedback error={error} retry={reload} />;
   if (section === "record") return <RecordView key={id} id={id} organization={data}
     notice={String(notice?.id) === id ? notice?.text ?? "" : ""}
     onSaved={text => setNotice({ id: Number(id), text })} />;
   if (!data.departments.length) return <p>No departments are assigned to your HR account.</p>;
   if (section === "organization") return <OrganizationView organization={data} />;
-  return <><h2>Create pre-employment record</h2><PersonnelForm organization={data} onSaved={record => {
+  return <><header className="hr-heading"><h2>Create pre-employment record</h2>
+    <Link to="/hr?section=personnel">Back to personnel directory</Link></header><PersonnelForm organization={data} onSaved={record => {
     setNotice({ id: record.id, text: "Pre-employment record created." });
     setParams({ section: "record", id: String(record.id) });
   }} /></>;

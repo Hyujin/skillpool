@@ -118,7 +118,10 @@ describe("Manager authentication and routing", () => {
   it.each([["manager", "/manager"], ["employee", "/dashboard"], ["hr", "/hr"], ["legacy-role", "/dashboard"]])(
     "sends a newly authenticated %s to the correct dashboard", async (role, destination) => {
     window.history.replaceState({}, "", "/login");
-    const fetch = vi.fn().mockResolvedValue(json({ employee: { ...employee, role }, access_token: "new-session", token_type: "bearer", message: "Login successful" }));
+    const fetch = vi.fn().mockImplementation(async (url: string) => url.includes("/hr/personnel")
+      ? json({ records: [], next_cursor: null }) : url.endsWith("/hr/organization")
+        ? json({ departments: [], titles: [] })
+        : json({ employee: { ...employee, role }, access_token: "new-session", token_type: "bearer", message: "Login successful" }));
     vi.stubGlobal("fetch", fetch);
     const user = userEvent.setup();
     render(<App />);
@@ -143,7 +146,9 @@ describe("Manager authentication and routing", () => {
   it("restores HR access with planned areas disabled and signs out through the shared shell", async () => {
     window.history.replaceState({}, "", "/hr");
     sessionStorage.setItem("skillpool_access_token", "hr-session");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ ...employee, role: "hr" })));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => url.includes("/hr/personnel")
+      ? json({ records: [], next_cursor: null }) : url.endsWith("/hr/organization")
+        ? json({ departments: [], titles: [] }) : json({ ...employee, role: "hr" })));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "HR Workspace" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Personnel" })).toBeInTheDocument();

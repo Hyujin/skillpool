@@ -23,9 +23,33 @@ test("disposable HR user creates an intake record through the live workspace", a
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     await login(page, "hr");
     await page.waitForURL(ui + "/hr");
+    await page.getByRole("heading", { name: "Personnel preview" }).waitFor();
+    await page.getByText("Browser Department", { exact: true }).first().waitFor();
     await page.getByRole("link", { name: "Personnel", exact: true }).click();
+    if (process.env.STAGE11_STABILIZATION_FIXTURES === "1") {
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await page.getByRole("link", { name: "Paging Fixture 21", exact: true }).waitFor();
+      await page.getByLabel("Search personnel").fill("Foreign Browser Record");
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await page.getByText(/no personnel records found in your scope for these filters/i).waitFor();
+      await page.getByRole("link", { name: "Organization", exact: true }).click();
+      await page.getByRole("combobox", { name: /^Department/ }).selectOption({ label: "Browser Department" });
+      await page.getByText("No units recorded.").waitFor();
+      const unit = `Verification Unit ${Date.now()}`;
+      await page.getByLabel("New unit name").fill(unit);
+      await page.getByRole("button", { name: "Create unit" }).click();
+      await page.getByText("Unit created.", { exact: true }).waitFor();
+      await page.locator("li").filter({ hasText: unit }).getByText("Edit unit", { exact: true }).click();
+      await page.getByRole("checkbox", { name: "Active", exact: true }).uncheck();
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByRole("button", { name: "Save unit", exact: true }).click();
+      await page.getByText("Inactive", { exact: true }).waitFor();
+      await page.getByRole("link", { name: "Personnel", exact: true }).click();
+    }
     await page.getByRole("link", { name: "Create pre-employment record" }).click();
-    await page.getByLabel("Prospect name").fill("Fictional browser intake");
+    const prospectName = page.getByLabel("Prospect name");
+    assert.ok((await prospectName.boundingBox()).height >= 40);
+    await prospectName.fill("Fictional browser intake");
     await page.getByLabel("Intake reference").fill(`BROWSER-${Date.now()}`);
     await page.getByLabel("Department").selectOption({ label: "Browser Department" });
     const creation = page.waitForResponse(response => response.url() === api + "/hr/personnel"
@@ -36,8 +60,12 @@ test("disposable HR user creates an intake record through the live workspace", a
     assert.equal((await response.json()).has_account, false);
     await page.getByText("No login linked", { exact: true }).waitFor();
     await page.getByRole("link", { name: "Back to personnel directory" }).click();
+    await page.getByLabel("Search personnel").fill("Fictional browser intake");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("link", { name: "Fictional browser intake" }).last().click();
     await page.getByRole("heading", { name: "Fictional browser intake" }).waitFor();
+    await page.getByRole("button", { name: "Onboarding", exact: true }).click();
+    await page.getByRole("list", { name: "Onboarding progress" }).waitFor();
     await page.setViewportSize({ width: 390, height: 850 });
     await page.getByRole("button", { name: "Open navigation" }).click();
     await page.keyboard.press("Escape");
