@@ -8,10 +8,13 @@ can retain IDs. No assignment, availability, or invitation records are written.
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.modules.manager.schemas import ManagerProjectInput
 
 from app.shared.models import (
     ManagerProjectBrief, OfficeLocation, Project, ProjectCriticalPeriod,
-    ProjectSkillRequirement, ProjectStaffingRequirement,
+    ProjectSkillRequirement, ProjectStaffingRequirement, Skill,
 )
 
 COLLECTIONS = {
@@ -91,13 +94,36 @@ def synchronize(db, project, payload, previous):
     ], "label", previous.get("critical_periods", []), "name")
 
 
-def persist(db, manager, payload, project_id=None):
-    # Local import keeps request schemas and the public response contract in the
-    # router while both write paths share the same transaction implementation.
-    from app.modules.manager.router import (
-        ManagerProjectInput, brief_details, serialize, validate_skills,
-    )
+def serialize(project: Project, brief: ManagerProjectBrief) -> dict:
+    return {
+        **brief.details,
+        "id": project.id,
+        "created_by": project.created_by,
+        "version": project.version,
+        "name": project.name,
+        "client_name": project.client_name,
+        "description": project.description,
+        "start_date": project.start_date,
+        "end_date": project.end_date,
+    }
 
+
+def validate_skills(payload: ManagerProjectInput, db: Session) -> None:
+    requested = {item.skill_id for item in payload.skills}
+    requested.update(item.skill_id for role in payload.staffing for item in (role.skills or []))
+    if requested:
+        found = set(db.scalars(select(Skill.id).where(Skill.id.in_(requested))).all())
+        if requested != found:
+            raise HTTPException(422, "One or more skills do not exist in the catalog")
+
+
+def brief_details(payload: ManagerProjectInput) -> dict:
+    return payload.model_dump(mode="json", exclude={
+        "name", "client_name", "description", "start_date", "end_date", "version"
+    })
+
+
+def persist(db, manager, payload, project_id=None):
     owned = select(Project.id).join(ManagerProjectBrief).where(
         Project.id == project_id, Project.created_by == manager.id, Project.source == "manager")
     if project_id is not None and db.scalar(owned) is None:

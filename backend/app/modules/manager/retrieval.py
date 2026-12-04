@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.manager.schemas import StaffingRequirement
 from app.modules.manager.conversation_context import (
     AnalyticalContext, ComparisonSubject, ContextualAnswer, READINESS_PERSON, answer_candidate_operation,
     candidate_answer, candidate_references, capacity_answer, clarify_candidate, clarify_claim,
@@ -145,8 +146,6 @@ def cohort_clarification() -> ContextualAnswer:
 
 
 def role_requirements(tool, result, facts, criteria, candidate):
-    from app.modules.manager.router import StaffingRequirement
-
     role = StaffingRequirement.model_validate(facts["project"]["details"]["staffing"][criteria.staffing_index])
     details = []
     for skill in role.skills or ():

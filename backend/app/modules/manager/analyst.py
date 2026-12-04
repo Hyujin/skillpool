@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.database import engine
 from app.modules.auth.router import bearer_scheme, get_current_employee
 from app.core.authorization import Permission, enforce_permission
+from app.modules.manager.schemas import StaffingRequirement
 from app.modules.manager.recommendation_repository import load_facts
 from app.modules.manager.recommendation_schemas import RecommendationRequest
 from app.modules.manager.recommendations import recommend
@@ -66,8 +67,6 @@ def snapshot(factory,owner_id,project_id,criteria):
 
 
 def build_bundle(result, project, criteria):
-    from app.modules.manager.router import StaffingRequirement
-
     role=StaffingRequirement.model_validate(project["details"]["staffing"][criteria.staffing_index])
     headcount=role.headcount
     expected="no_eligible" if not result.eligible_count else "coverage_shortfall" if result.eligible_count<headcount else "coverage_available"

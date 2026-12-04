@@ -1,6 +1,6 @@
-**DRAFT — PENDING INDEPENDENT REVIEW AND APPROVAL**
-
 # Stage 11 HR architecture and API contract
+
+This document distinguishes deployed behavior from historical design proposals. See the [implementation plan](STAGE11_HR_IMPLEMENTATION_PLAN.md) for current mission scope and rollout dependencies.
 
 ## Mission 2 implementation status
 
@@ -8,7 +8,7 @@ Mission 2 adds migration 018 for verification snapshots, versioned handoffs and 
 
 ## Mission 1 implementation status
 
-Migration 017 implements department scopes, HR-local units, personnel, read-only episode date ranges and append-only audit. It reuses departments and job titles without changing them. The optional employee FK preserves identity continuity; there is no linking or backfill API. Employment episode ranges use a two-expression GiST exclusion constraint and require no extension. No snapshot is published. Actual routes are GET/POST /hr/personnel, GET/PATCH /hr/personnel/{record_id}, GET /hr/organization, GET/POST /hr/organization/units and PATCH /hr/organization/units/{unit_id}. Directory and unit lists use bounded ID cursor pagination; mutations use row locks, optimistic versions and atomic audit. Duplicate references or unit names return 409.
+Migration 017 introduced department scopes, HR-local units, personnel, episode date ranges and append-only audit. It reuses departments and job titles without changing them. The optional employee FK preserves identity continuity. Account linking was added in Mission 2 and lifecycle writes in Mission 3. Employment episode ranges use a two-expression GiST exclusion constraint and require no extension. Actual routes are GET/POST /hr/personnel, GET/PATCH /hr/personnel/{record_id}, GET /hr/organization, GET/POST /hr/organization/units and PATCH /hr/organization/units/{unit_id}. Directory and unit lists use bounded ID cursor pagination; mutations use row locks, optimistic versions and atomic audit. Duplicate references or unit names return 409.
 
 See [field ownership](STAGE11_HR_REQUIREMENTS.md), [workflow rules](STAGE11_HR_WORKFLOWS.md), [security](STAGE11_HR_SECURITY.md) and [delivery gates](STAGE11_HR_IMPLEMENTATION_PLAN.md).
 
@@ -23,13 +23,22 @@ erDiagram
   EMPLOYEES ||--o| EMPLOYEE_PROJECTS : staffs
   HR_PERSONNEL ||--o{ HR_EMPLOYMENT_EPISODES : has
   HR_EMPLOYMENT_EPISODES ||--o{ HR_EMPLOYMENT_EVENTS : records
-  HR_EMPLOYMENT_EPISODES ||--o{ HR_ORG_ASSIGNMENTS : holds
-  HR_PERSONNEL ||--o{ HR_PERSONNEL_REVISIONS : verifies
+  HR_EMPLOYMENT_EPISODES ||--o{ HR_EMPLOYMENT_PLACEMENTS : holds
+  HR_PERSONNEL ||--o{ HR_ONBOARDING_VERIFICATIONS : verifies
+  HR_PERSONNEL ||--o| HR_EMPLOYMENT_RECONCILIATIONS : confirms
 ```
 
-For enrolled records approved HR data is authoritative. Publish a compatibility projection to existing `employee_employment` within the transaction, preserving salary, preferences and other fields Stage 11 does not own. Existing read paths and historical records remain intact. Unenrolled rows keep their existing behavior. An effective-date activation worker would add an operational dependency. Initial delivery instead permits present-day publication, with future plans visibly pending explicit execution once due. Do not materialize future or retrospective facts as current. Prevent active staffing/recommendation decisions from reading stale projections on the effective day by limiting Stage 11 execution to explicit effective-today actions; no unattended scheduled transitions. Use `Asia/Manila` business dates subject to approval, UTC audit timestamps, and half-open effective ranges internally. Preserve each legacy consumer's inclusive end boundary in the projection adapter after checking its date comparisons.
+### Deployed employment authority
 
-## Proposed relational schema
+Verified account linkage establishes identity. Staffing and Performance continue to apply their existing legacy eligibility rules after linkage until scoped HR explicitly confirms employment reconciliation through `POST /hr/personnel/{record_id}/employment/reconcile`. The confirmation checks the linked account, verified employment episode, authorized department scope, and expected employment version. It records the actor, timestamp, and reviewed employment version in immutable history and increments the version in the same transaction.
+
+After reconciliation, the shared employment-authority resolver evaluates applicable HR episodes directly. Staffing and new PPR eligibility use those episode dates. Business dates follow `Asia/Manila`. Episodes are half-open, so the effective separation date is the first day outside the episode. Separation and gaps before rehire never fall back to legacy eligibility. Rehire creates a new episode under the same personnel and account identity. Previously recorded staffing assignments and evaluation outcomes remain intact.
+
+**Superseded proposal:** publishing a compatibility snapshot to `employee_employment`, triggering effective-date changes through a publication action, and limiting the initial rollout to effective-today writes. The deployed resolver reads HR dates directly and leaves legacy employment snapshots in place.
+
+## Historical relational design proposal
+
+This section preserves the original proposal for context. Use the versioned migrations and implementation plan for the deployed schema.
 
 IDs are generated bigint except FKs to current integer employee and directory IDs. `actor_id` targets `employees.id`. All fields are required unless marked nullable. Operational tables carry `version bigint` and `updated_at timestamptz` on mutable rows. References restrict deletion. No hard-delete API; regulated disposal requires separate controlled policy.
 
@@ -48,9 +57,9 @@ IDs are generated bigint except FKs to current integer employee and directory ID
 
 Reconciliation starts with a read-only inventory and explicitly approved mapping; detect case-insensitive account collisions, employee-number collisions, inconsistent dates, unknown hire dates, missing managers and cycles before writing. Link only verified facts with provenance. Import unknown history as unknown. Each verified import writes an audit event and is resumable. Migrations 004, 013 and 015 are dependencies; preserve 009–012, 014–016 behavior and keep optional 003 independent. No migrations are created here.
 
-## Proposed FastAPI contract
+## Historical FastAPI contract proposal
 
-Current routers are registered in [main.py](../backend/app/main.py). The table below preserves the original design proposal. The mission status sections above identify the routes actually implemented so far. Permission shorthand uses the `hr.` namespace. Proposed `self` operations resolve from authenticated identity.
+Current routers are registered in [main.py](../backend/app/main.py). This table preserves the original design proposal, including routes and permission names that differ from the deployed API. Use the HR package for the current route definitions. Proposed `self` operations resolve from authenticated identity.
 
 | Method and route | Grant and scope | Request → response / key checks |
 |---|---|---|
@@ -71,7 +80,9 @@ Current routers are registered in [main.py](../backend/app/main.py). The table b
 
 Use existing bearer/session dependencies. Return 401 under existing authentication contract, 403 for missing grants, 404 for out-of-scope or missing resources, 409 for stale versions, duplicate or invalid transitions, 422 for malformed inputs and 503 for unavailable required schema. Require explicit expected versions on all mutations of existing records, idempotency keys for create/decision/link, and recheck scope and actor after acquiring locks. Lock actor, authorization scope and personnel/current state in a stable order; two-party approval compares the original target version and reevaluates all invariants. Domain update, snapshot projection, audit and receipt commit together. Bind cursors to filters and use current scope on every page.
 
-## Integration ownership
+## Historical integration ownership proposal
+
+The categories below reflect initial planning. The deployed authority boundary is described above.
 
 | Classification | Impact |
 |---|---|

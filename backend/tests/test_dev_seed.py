@@ -325,7 +325,7 @@ def test_manager_save_on_extended_seed_preserves_independent_records(seeded):
     """Real extended-schema assignments/allocations/invitations stay independent."""
     from sqlalchemy.orm import Session
     from app.shared.models import Employee, ManagerProjectBrief, Project
-    from app.modules.manager.router import ManagerProjectUpdate
+    from app.modules.manager.schemas import ManagerProjectUpdate
     from app.modules.manager.service import persist
 
     _, engine, *_ = seeded

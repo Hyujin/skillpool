@@ -1,17 +1,14 @@
 """Owner-scoped project planning for manager accounts."""
 
 from datetime import date
-from decimal import Decimal
-from typing import Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import Permission
 from app.modules.auth.router import get_db, require_permission
-from app.shared.models import Employee, ManagerProjectBrief, Project, Skill
+from app.shared.models import Employee, ManagerProjectBrief, Project
 from app.modules.projects.invitation_chat import SentInvitation, list_sent_invitations
 from app.modules.manager.invitation_overview import InboxFilter, ReadCursor, manager_inbox, mark_read, staffing_progress
 from app.modules.manager.assignment_lifecycle import Modification, TerminalRequest, finalize, project_assignments, propose_change
@@ -23,7 +20,8 @@ from app.modules.manager.assignments import ProposedDates, ProposalReference, ca
 from app.modules.manager.invitations import (
     DirectoryEmployee, InvitationCreate, InvitationCreated, create_invitation, search_employees,
 )
-from app.modules.manager.service import persist
+from app.modules.manager.schemas import ManagerProjectInput, ManagerProjectResponse, ManagerProjectUpdate
+from app.modules.manager.service import persist, serialize
 from app.modules.manager.recommendations import recommend
 from app.modules.manager.recommendation_schemas import RecommendationRequest, RecommendationResponse
 from app.modules.manager.analyst_schemas import AnalysisRequest, AnalysisResponse
@@ -39,130 +37,6 @@ require_manager_candidates = require_permission(Permission.CANDIDATE_EVALUATE, d
 require_manager_invitations = require_permission(Permission.INVITATION_MANAGE, detail="Manager access required")
 require_manager_assignments = require_permission(Permission.ASSIGNMENT_MANAGE, detail="Manager access required")
 require_manager_workforce = require_permission(Permission.WORKFORCE_READ, detail="Manager access required")
-
-
-class InputModel(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-
-
-class SkillRequirement(InputModel):
-    skill_id: int = Field(gt=0, le=2147483647)
-    priority: Literal["mandatory", "secondary"] = "mandatory"
-    proficiency: Literal["Beginner", "Intermediate", "Advanced", "Expert"] = "Intermediate"
-
-
-class RoleSkillRequirement(SkillRequirement):
-    minimum_years: float | None = Field(default=None, ge=0, le=60)
-
-
-class PlanningBudget(InputModel):
-    amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
-    unit: Literal["monthly", "total"] = "total"
-    currency: Literal["PHP"] = "PHP"
-
-
-class PlanningGrades(InputModel):
-    minimum: int | None = Field(default=None, strict=True, ge=8, le=15)
-    maximum: int | None = Field(default=None, strict=True, ge=8, le=15)
-    preferred: int | None = Field(default=None, strict=True, ge=8, le=15)
-
-    @model_validator(mode="after")
-    def validate_range(self) -> Self:
-        lower, upper = self.minimum or 8, self.maximum or 15
-        if lower > upper:
-            raise ValueError("Minimum salary grade must be at or below the maximum")
-        if self.preferred is not None and not lower <= self.preferred <= upper:
-            raise ValueError("Preferred salary grade must be within the selected range")
-        return self
-
-
-class StaffingRequirement(InputModel):
-    role: str = Field(min_length=1, max_length=150)
-    seniority: Literal["Junior", "Mid-level", "Senior", "Lead", "Any"] = "Any"
-    headcount: int = Field(ge=1, le=1000)
-    skills: list[RoleSkillRequirement] | None = Field(default=None, max_length=100, exclude_if=lambda skills: skills is None)
-    salary_grades: PlanningGrades | None = Field(default=None, exclude_if=lambda value: value is None)
-    budget: PlanningBudget | None = Field(default=None, exclude_if=lambda value: value is None)
-
-    @model_validator(mode="after")
-    def validate_skills(self) -> Self:
-        if self.skills is not None and len({skill.skill_id for skill in self.skills}) != len(self.skills):
-            raise ValueError("Each skill may appear only once per staffing role")
-        return self
-
-
-class CriticalPeriod(InputModel):
-    name: str = Field(min_length=1, max_length=150)
-    start_date: date
-    end_date: date
-    importance: Literal["important", "critical"] = "important"
-
-
-class ManagerProjectInput(InputModel):
-    name: str = Field(min_length=1, max_length=200)
-    client_name: str | None = Field(default=None, max_length=150)
-    description: str | None = Field(default=None, max_length=2000)
-    start_date: date
-    end_date: date
-    status: Literal["Draft", "Planning", "Active", "Completed", "Cancelled"] = "Draft"
-    work_arrangement: Literal["Remote", "Hybrid", "Onsite"] = "Remote"
-    location: str | None = Field(default=None, max_length=200)
-    skills: list[SkillRequirement] = Field(default_factory=list, max_length=100)
-    staffing: list[StaffingRequirement] = Field(default_factory=list, max_length=50)
-    critical_periods: list[CriticalPeriod] = Field(default_factory=list, max_length=50)
-    budget: PlanningBudget | None = Field(default=None, exclude_if=lambda value: value is None)
-
-    @model_validator(mode="after")
-    def validate_brief(self) -> Self:
-        if self.end_date < self.start_date:
-            raise ValueError("End date cannot be earlier than start date")
-        if self.work_arrangement in {"Hybrid", "Onsite"} and not self.location:
-            raise ValueError("Location is required for hybrid or onsite projects")
-        if len({item.skill_id for item in self.skills}) != len(self.skills):
-            raise ValueError("Each skill may appear only once")
-        for period in self.critical_periods:
-            if not self.start_date <= period.start_date <= period.end_date <= self.end_date:
-                raise ValueError("Critical periods must fall within the project dates")
-        return self
-
-
-class ManagerProjectUpdate(ManagerProjectInput):
-    version: int = Field(strict=True, gt=0, le=2147483647)
-
-
-class ManagerProjectResponse(ManagerProjectInput):
-    id: int
-    created_by: int
-    version: int
-
-
-def serialize(project: Project, brief: ManagerProjectBrief) -> dict:
-    return {
-        **brief.details,
-        "id": project.id,
-        "created_by": project.created_by,
-        "version": project.version,
-        "name": project.name,
-        "client_name": project.client_name,
-        "description": project.description,
-        "start_date": project.start_date,
-        "end_date": project.end_date,
-    }
-
-
-def validate_skills(payload: ManagerProjectInput, db: Session) -> None:
-    requested = {item.skill_id for item in payload.skills}
-    requested.update(item.skill_id for role in payload.staffing for item in (role.skills or []))
-    if requested:
-        found = set(db.scalars(select(Skill.id).where(Skill.id.in_(requested))).all())
-        if requested != found:
-            raise HTTPException(422, "One or more skills do not exist in the catalog")
-
-
-def brief_details(payload: ManagerProjectInput) -> dict:
-    return payload.model_dump(mode="json", exclude={
-        "name", "client_name", "description", "start_date", "end_date", "version"
-    })
 
 
 @router.get("/projects", response_model=list[ManagerProjectResponse])

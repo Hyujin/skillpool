@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.shared.models import ManagerProjectBrief, Project
+from app.modules.manager.schemas import ManagerProjectInput
 from app.modules.manager.recommendation_repository import load_facts
 from app.modules.manager.recommendation_schemas import RecommendationResponse
 
@@ -92,7 +93,6 @@ def capacity(person, start, end, critical):
 
 
 def rank(facts, request, now=None, *, include_evaluated=False):
-    from app.modules.manager.router import ManagerProjectInput
     from pydantic import ValidationError
     project = facts["project"]
     if project is None: raise HTTPException(404, "Manager project not found")
