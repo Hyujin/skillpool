@@ -9,10 +9,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import Permission, enforce_permission, has_permission, privileged_roles_for
 from app.modules.auth.router import get_db, require_permission
+from app.modules.employment_authority import EmploymentAuthority, has_historical_corrections, history_impact
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignments import rows
 from app.shared.models import Employee
@@ -280,12 +282,13 @@ def require_authority_schema(db):
         fail(503, "Reviewer authority requires database migration 012. Contact your administrator.")
 
 
-def employment_record(db, actor):
+def employment_record(db, actor, *, reconciled=False):
     return select_one(db, """
         SELECT h.hire_date,h.separation_date,h.reporting_manager_id,d.reviewer_id AS designated_reviewer_id
-        FROM employee_employment h LEFT JOIN ppr_individual_reviewers d ON d.subject_id=h.employee_id
-        WHERE h.employee_id=:actor
-    """, actor=actor)
+        FROM employees e LEFT JOIN employee_employment h ON h.employee_id=e.id
+        LEFT JOIN ppr_individual_reviewers d ON d.subject_id=e.id
+        WHERE e.id=:actor AND (h.employee_id IS NOT NULL OR :reconciled)
+    """, actor=actor, reconciled=reconciled)
 
 
 def individual_authority(employment, track):
@@ -431,7 +434,9 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_
     today = today_in_manila()
     individual_tracks = ["employee", "manager"] if manager_account(actor) else ["employee"]
     projects = rows(db, PROJECTS, actor=actor.id).all() if manager_account(actor) else []
-    employment = employment_record(db, actor.id)
+    authority = EmploymentAuthority(db, actor.id)
+    employment = employment_record(db, actor.id, reconciled=authority.reconciled)
+    eligible_period = authority.covers if authority.reconciled else lambda start, end: overlaps(employment, start, end)
     reviewer_roles = {row.id: row.role for row in rows(db, """
         SELECT id,lower(role) AS role FROM employees
         WHERE is_active AND lower(role)=ANY(CAST(:reviewer_roles AS text[])) AND id<>:actor
@@ -453,11 +458,13 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_
             continue
         start, end = period(year, quarter)
         equivalents = equivalent_review_keys(key)
-        available_tracks = [track for track in eligible_tracks if overlaps(employment, start, end)
+        available_tracks = [track for track in eligible_tracks if eligible_period(start, end)
                             and all((track, None, alias) not in existing for alias in equivalents)]
         eligible_projects = [p.id for p in projects if p.start_date and p.start_date <= min(end, today)
                              and (p.end_date is None or p.end_date >= max(start, p.start_date))
                              and p.reviewer_id in reviewer_ids
+                             and (not authority.reconciled or authority.covers(
+                                 max(start, p.start_date), min(end, p.end_date or end)))
                              and all(("project", p.id, alias) not in existing for alias in equivalents)]
         if available_tracks or eligible_projects:
             periods.append({"key": key, "year": year, "quarter": quarter,
@@ -468,17 +475,21 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_
     quarterly_assignments = []
     if today <= end:
         equivalents = equivalent_review_keys(key)
-        available_tracks = [track for track in eligible_tracks if overlaps(employment, start, end)
+        personal_start = fiscal_quarter(year, 1)[0] if authority.reconciled and quarter == 4 else start
+        available_tracks = [track for track in eligible_tracks if eligible_period(personal_start, end)
                             and all((track, None, alias) not in existing for alias in equivalents)]
         staffed = staffed_project_ids(db, actor.id, start, today) if projects else set()
         eligible_projects = [p.id for p in projects if p.id in staffed and p.start_date and p.start_date <= today
                              and (p.end_date is None or p.end_date >= max(start, p.start_date))
                              and p.reviewer_id in reviewer_ids
+                             and (not authority.reconciled or authority.covers(
+                                 max(personal_start, p.start_date), min(end, p.end_date or end)))
                              and all(("project", p.id, alias) not in existing for alias in equivalents)]
         quarterly_assignments = [
             {"id": a.id, "name": a.name} for a in rows(
                 db, QUARTER_ASSIGNMENTS, actor=actor.id, start=start, end=today, reviewer_roles=ASSIGNMENT_REVIEWER_ROLES)
             if ("employee", a.project_id, f"{key}-assignment-{a.id}") not in existing
+            and (not authority.reconciled or authority.covers(max(start, a.start_date), min(end, a.end_date)))
         ]
         if available_tracks or eligible_projects or quarterly_assignments:
             periods.insert(0, {"key": key, "calendar": "fiscal", "year": year, "quarter": quarter,
@@ -490,16 +501,18 @@ def options(db: Session = Depends(get_db), actor: Employee = Depends(evaluation_
         "projects": [{"id": p.id, "name": p.name, "post_project": p.status == "COMPLETED"
                      and p.start_date is not None and p.end_date is not None and p.start_date <= p.end_date <= today
                      and p.reviewer_id in reviewer_ids
+                     and (not authority.reconciled or authority.covers(p.start_date, p.end_date))
                      and f"project-{p.id}" in open_keys and ("project", p.id, "post-project") not in existing}
                      for p in projects],
         "assignments": [{"id": row.id, "name": row.name}
                         for row in rows(db, ASSIGNMENTS, actor=actor.id, today=today)
                         if f"project-{row.project_id}" in open_keys and
                         reviewer_roles.get(row.created_by) in ASSIGNMENT_REVIEWER_ROLES and
+                        (not authority.reconciled or authority.covers(row.start_date, row.end_date)) and
                         ("employee", row.project_id, f"assignment-{row.id}") not in existing],
         "periods": periods, "quarterly_assignments": quarterly_assignments,
         "employment_warning": ("No employment record is linked to your account." if employment is None else
-                               "Your employment record is missing a hire date." if employment.hire_date is None else
+                               "Your employment record is missing a hire date." if not authority.reconciled and employment.hire_date is None else
                                "No active reviewer is linked to your individual reviews." if not eligible_tracks else None),
         "admin": performance_admin(actor),
     }
@@ -526,6 +539,13 @@ def list_evaluations(db: Session = Depends(get_db), actor: Employee = Depends(ev
 @router.get("/{evaluation_id:int}")
 def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     record = get_record(db, evaluation_id, actor)
+    employment = EmploymentAuthority(db, record.subject_id)
+    employment_review_required = employment.reconciled and not employment.covers(record.period_start, record.period_end)
+    if not employment_review_required and has_historical_corrections(db):
+        impact = history_impact(":employee", ":start", ":end")
+        employment_review_required = bool(db.scalar(text(f"SELECT {impact}"), {
+            "employee": record.subject_id, "start": record.period_start, "end": record.period_end,
+        }))
     end = annual_end(record)
     today = today_in_manila()
     schedule = effective_fiscal_dates(db, record)
@@ -537,6 +557,7 @@ def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = 
     submission = submission_from_event(next((event for event in reversed(events) if event["action"] == "submit"), None))
     late = bool(submission and submission["late"])
     return {**dict(record), "schedule": schedule, "overdue": fiscal_overdue(schedule, record.status, today, late),
+            "employment_review_required": employment_review_required,
             "submission": submission, "today": today, "submission_deadline": original_deadline,
             "in_window_actions": [action for action in FISCAL_ACTIONS if fiscal_action_allowed(schedule, action, today, late)] if schedule else None,
             "mine": record.subject_id == actor.id, "can_review": record.reviewer_id == actor.id,
@@ -545,7 +566,7 @@ def detail(evaluation_id: int, db: Session = Depends(get_db), actor: Employee = 
             "audit": events}
 
 
-def resolve_context(db, actor, payload):
+def resolve_context(db, actor, payload, *, reconciled=False):
     today = today_in_manila()
     track = payload.track
     if track != "employee" and not manager_account(actor):
@@ -617,12 +638,12 @@ def resolve_context(db, actor, payload):
                 min(end, assignment.end_date))
     if payload.project_id or payload.assignment_id:
         fail(422, "Quarterly individual evaluations are separate from projects.")
-    employment = employment_record(db, actor.id)
+    employment = employment_record(db, actor.id, reconciled=reconciled)
     if not employment:
         fail(422, "No employment record is linked to your account. Contact your administrator.")
-    if employment.hire_date is None:
+    if not reconciled and employment.hire_date is None:
         fail(422, "Your employment record is missing a hire date. Contact your administrator.")
-    if not overlaps(employment, start, end):
+    if not reconciled and not overlaps(employment, start, end):
         fail(422, "Recorded employment must overlap this review period.")
     if fiscal and payload.quarter == 4:
         start = fiscal_quarter(payload.year, 1)[0]
@@ -633,7 +654,12 @@ def resolve_context(db, actor, payload):
 @router.post("", status_code=201, dependencies=[Depends(require_cycle_schema)])
 def create(payload: Start, db: Session = Depends(get_db), actor: Employee = Depends(evaluation_participant)):
     require_authority_schema(db)
-    assigned, authority, project_id, project_name, assignment_id, key, start, end = resolve_context(db, actor, payload)
+    select_one(db, "SELECT id FROM employees WHERE id=:id FOR UPDATE", id=actor.id)
+    employment_authority = EmploymentAuthority(db, actor.id)
+    assigned, authority, project_id, project_name, assignment_id, key, start, end = resolve_context(
+        db, actor, payload, reconciled=employment_authority.reconciled)
+    if employment_authority.reconciled and not employment_authority.covers(start, end):
+        fail(422, "The review period must fall within verified employment.")
     reviewer_id = reviewer(db, assigned, actor.id, authority)
     keys = equivalent_review_keys(key)
     if len(keys) > 1:

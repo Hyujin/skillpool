@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.modules.employment_authority import reconciliation_available
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignment_history import DAY, HISTORY, MANILA, verified_segments
 from app.modules.manager.assignments import has_active_employment, rows
@@ -65,6 +66,20 @@ SELECT page.*,coalesce(commitments.facts,'[]'::jsonb) AS assignments,
 FROM page LEFT JOIN commitments ON commitments.employee_id=page.id
 LEFT JOIN leave ON leave.employee_id=page.id ORDER BY page.id
 """
+
+HR_ROSTER_FIELDS = """(
+    SELECT coalesce(jsonb_agg(jsonb_build_array(ep.starts_on, ep.ends_before)
+                              ORDER BY ep.starts_on), '[]'::jsonb)
+    FROM hr_employment_episodes ep WHERE ep.personnel_id=p.id
+  ) FROM hr_personnel p JOIN hr_employment_reconciliations r ON r.personnel_id=p.id
+  WHERE p.employee_id=e.id"""
+
+
+def capacity_statement(db, statement):
+    if not reconciliation_available(db):
+        return statement
+    return statement.replace("h.hire_date,h.separation_date,h.employment_status,",
+                             f"h.hire_date,h.separation_date,h.employment_status,(SELECT {HR_ROSTER_FIELDS}) AS hr_episodes,")
 
 
 def windows(start: date, end: date, granularity: Granularity):
@@ -163,13 +178,21 @@ def calendar_parameters(manager_id: int, start: date, end: date, today: date, *,
 
 def applicable_capacity(employee, start: date, end: date, today: date, include_details=False):
     daily, warnings, owned = calendar_workload(employee, start, end, today, include_details)
-    daily = [day for day in daily if
-             (not employee.hire_date or employee.hire_date <= day["date"]) and
-             (not employee.separation_date or day["date"] <= employee.separation_date)]
+    episodes = getattr(employee, "hr_episodes", None)
+    if episodes is None:
+        daily = [day for day in daily if
+                 (not employee.hire_date or employee.hire_date <= day["date"]) and
+                 (not employee.separation_date or day["date"] <= employee.separation_date)]
+    else:
+        episodes = [(date.fromisoformat(left), date.fromisoformat(right) if right else None)
+                    for left, right in episodes]
     for day in daily:
         current_date = day["date"]
+        employed = has_active_employment(employee, current_date, current_date) if episodes is None else (
+            employee.is_active and any(left <= current_date and (right is None or current_date < right)
+                                       for left, right in episodes))
         if (current_date < today or day["uncertain"]
-                or not has_active_employment(employee, current_date, current_date)
+                or not employed
                 or not employee.availability_status
                 or (employee.earliest_available_date and current_date < employee.earliest_available_date)
                 or (employee.availability_status in {"UNKNOWN", "UNAVAILABLE"} and not employee.earliest_available_date)):
@@ -183,7 +206,7 @@ def workforce_calendar(db: Session, manager_id: int, start: date, end: date, gra
         return "%" + value.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
 
     today = today_in_manila()
-    data = rows(db, FACTS, **calendar_parameters(
+    data = rows(db, capacity_statement(db, FACTS), **calendar_parameters(
         manager_id, start, end, today, cursor=0 if employee_id else cursor,
         search="%" if employee_id else pattern(query), role="%" if employee_id else pattern(role),
         employee_id=employee_id, limit=PAGE_SIZE + 1)).all()

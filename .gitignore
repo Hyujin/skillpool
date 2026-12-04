@@ -263,6 +263,11 @@ frontend/dist/
 !/backend/migrations/018_hr_onboarding.sql
 !/backend/migrations/019_hr_employment_lifecycle.sql
 !/backend/migrations/020_hr_intake_reference.sql
+!/backend/migrations/021_hr_employment_authority.sql
+!/backend/migrations/022_hr_project_offboarding.sql
+!/backend/migrations/023_hr_employment_corrections.sql
+!/backend/migrations/024_hr_historical_corrections.sql
+!/backend/migrations/025_hr_reconciliation_exception_reviews.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md

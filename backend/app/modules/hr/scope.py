@@ -49,6 +49,16 @@ def has_lifecycle(db):
     return bool(db.scalar(text("SELECT to_regclass('public.hr_employment_placements') IS NOT NULL")))
 
 
+AUDITED_DEPARTMENTS_VISIBLE = f"""NOT EXISTS (
+    SELECT 1 FROM hr_historical_corrections prior
+    CROSS JOIN LATERAL (VALUES
+       ((prior.original->'placement'->>'department_id')::integer),
+       ((prior.corrected->'placement'->>'department_id')::integer),
+       ((prior.original->>'intake_department_id')::integer)) snapshots(department_id)
+    WHERE prior.episode_id=e.id AND department_id IS NOT NULL AND department_id NOT IN ({SCOPED})
+)"""
+
+
 def scope_joins(enabled):
     return EPISODE + (PLACEMENT if enabled else "")
 

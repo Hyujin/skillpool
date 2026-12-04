@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.modules.employment_authority import has_historical_corrections, history_impact
 from app.modules.manager.assignments import ProposedDates, check_capacity, rows, validate_period
 
 
@@ -46,8 +47,11 @@ def project_assignments(db: Session, project_id: int, manager_id: int):
         SELECT id FROM projects WHERE id=:project AND created_by=:manager AND source='manager'
     """, **params).first():
         raise HTTPException(404, "Manager project not found.")
-    return rows(db, """
+    impact = history_impact("x.employee_id", "x.start_date", "coalesce(x.effective_end_date,x.end_date)") if (
+        has_historical_corrections(db)) else "false"
+    return rows(db, f"""
         SELECT x.id,e.full_name AS employee_name,x.role,x.start_date,x.end_date,x.allocation_percent,
+               ({impact}) AS employment_review_required,
                CASE WHEN x.assignment_status='CANCELED' THEN 'CANCELLED' ELSE x.assignment_status END AS status,
                x.lifecycle_version,x.completed_at,x.cancelled_at,x.effective_end_date,x.cancellation_reason,
                p.version AS project_version,
@@ -108,7 +112,7 @@ def validate_modification(db, assignment, dates, allocation):
     details = assignment.details if isinstance(assignment.details, dict) else {}
     if details.get("status") not in {"Draft", "Planning", "Active"}:
         raise HTTPException(409, "The project is no longer open for assignment changes.")
-    validate_period(assignment, dates)
+    validate_period(db, assignment, dates)
     today = today_in_manila()
     if dates.start_date != assignment.start_date and (
         dates.start_date < today or assignment.start_date is not None and assignment.start_date < today

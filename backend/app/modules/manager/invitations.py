@@ -11,6 +11,7 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.shared.models import Employee, ManagerProjectBrief, Project
+from app.modules.employment_authority import directory_eligibility
 
 logger = logging.getLogger(__name__)
 
@@ -41,18 +42,18 @@ class InvitationCreated(BaseModel):
 
 # Match the recommendation directory's employee visibility, including legacy
 # active accounts that do not yet have an employment row.
-def visible_employees():
+def visible_employees(db):
     return select(Employee.id.label("employee_id"), Employee.full_name.label("display_name")).where(
         Employee.is_active.is_(True),
-        text("""NOT EXISTS (SELECT 1 FROM employee_employment AS employment
-            WHERE employment.employee_id = employees.id AND employment.employment_status <> 'ACTIVE')"""),
+        text(directory_eligibility(db, """NOT EXISTS (SELECT 1 FROM employee_employment AS employment
+            WHERE employment.employee_id = employees.id AND employment.employment_status <> 'ACTIVE')""", "employees.id")),
     )
 
 
 def search_employees(db: Session, query: str) -> list[DirectoryEmployee]:
     employment = table("employee_employment", column("employee_id"), column("job_title_id"), column("seniority"))
     titles = table("job_titles", column("id"), column("title"))
-    statement = (visible_employees().add_columns(titles.c.title.label("job_title"), employment.c.seniority)
+    statement = (visible_employees(db).add_columns(titles.c.title.label("job_title"), employment.c.seniority)
                  .outerjoin(employment, employment.c.employee_id == Employee.id)
                  .outerjoin(titles, titles.c.id == employment.c.job_title_id)
                  .where(Employee.full_name.icontains(query, autoescape=True))
@@ -79,7 +80,8 @@ def create_invitation(db: Session, manager_id: int, project_id: int, payload: In
             or not isinstance(roles[payload.staffing_index], dict)
             or roles[payload.staffing_index].get("role") != payload.role):
         raise HTTPException(422, "Choose a staffing role from the saved project.")
-    if db.execute(visible_employees().where(Employee.id == payload.employee_id)).first() is None:
+    db.execute(select(Employee.id).where(Employee.id == payload.employee_id).with_for_update())
+    if db.execute(visible_employees(db).where(Employee.id == payload.employee_id)).first() is None:
         raise HTTPException(422, "This employee is unavailable in the directory.")
 
     try:

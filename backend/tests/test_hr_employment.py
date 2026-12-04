@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.main import app
 from app.modules.auth.router import get_db
-from app.modules.hr_scope import today
-from app.modules.hr_employment import etag
+from app.modules.hr.scope import today
+from app.modules.hr.employment import etag
 from app.core.security import decode_access_token
 from tests.test_hr_foundation import actor
 from tests.test_hr_onboarding import account, onboarding_database, submit, verified
@@ -115,7 +115,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     assert client.post(f"{url}/{episode}/separate",headers=headers,json={**separation,"version":token(pid,headers,4)}).status_code==409
     assert client.post(url+"/rehire",headers=headers,json=payload(day+timedelta(days=2),deps[1],titles[1],token(pid,headers,4))).status_code==409
     # Advance the application clock without rewriting historical rows.
-    from app.modules import hr_scope
+    from app.modules.hr import scope as hr_scope
     original=hr_scope.today
     try:
         hr_scope.today=lambda _: day+timedelta(days=2)
@@ -157,7 +157,7 @@ def test_scheduled_start_and_movement_are_date_derived(client, lifecycle):
 
 
 def test_current_scope_and_history_disclosure(client, db_session, lifecycle, monkeypatch):
-    from app.modules import hr_scope
+    from app.modules.hr import scope as hr_scope
     both, deps, titles, pid, day = lifecycle
     source, source_headers = account(db_session, "hr")
     destination, destination_headers = account(db_session, "hr")

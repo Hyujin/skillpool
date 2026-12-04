@@ -67,7 +67,7 @@ jobs:
       - name: Run HR concurrency regressions
         env:
           TEST_DISPOSABLE_POSTGRES: "1"
-        run: python -m pytest -q tests/test_hr_employment.py tests/test_hr_intake_reference.py -k concurrent --junitxml=test-results/hr-concurrency.xml
+        run: python -m pytest -q tests/test_hr_employment.py tests/test_hr_intake_reference.py tests/test_hr_employment_authority.py tests/test_hr_project_offboarding.py -k concurrent --junitxml=test-results/hr-concurrency.xml
 
       - name: Upload backend test results
         if: always()

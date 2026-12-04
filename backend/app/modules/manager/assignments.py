@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from app.modules.employment_authority import EmploymentAuthority
 
 from app.modules.manager.recommendations import capacity
 from app.shared.models import EmployeeProject
@@ -55,7 +56,7 @@ def context(db: Session, invitation_id: int, actor_id: int, *, employee=False, l
     """, **parameters).one_or_none()
     if not initial:
         raise HTTPException(404, "Invitation not found.")
-    if lock and not employee:
+    if lock:
         rows(db, "SELECT id FROM employees WHERE id=:id FOR UPDATE", id=initial.employee_id).one()
     return rows(db, f"""
         SELECT i.*, p.name AS project_name, p.version, p.start_date AS project_start,
@@ -90,7 +91,7 @@ def existing_assignment(db, invitation):
     """, project=invitation.project_id, employee=invitation.employee_id).one_or_none()
 
 
-def validate_terms(invitation, dates):
+def validate_terms(db, invitation, dates):
     if invitation is None:
         raise HTTPException(404, "Invitation or saved project not found.")
     if invitation.status != "ACCEPTED" or invitation.superseded or invitation.expired:
@@ -101,7 +102,7 @@ def validate_terms(invitation, dates):
     if (details.get("status") not in {"Planning", "Active", "Draft"} or not invitation.role_name
             or not role_exists or not 1 <= (invitation.allocation_percent or 0) <= 100):
         raise HTTPException(409, "The saved project or accepted staffing terms are no longer valid.")
-    validate_period(invitation, dates)
+    validate_period(db, invitation, dates)
 
 
 def has_active_employment(employee, start: date, end: date) -> bool:
@@ -110,7 +111,7 @@ def has_active_employment(employee, start: date, end: date) -> bool:
                 and (not employee.separation_date or end <= employee.separation_date))
 
 
-def validate_period(invitation, dates):
+def validate_period(db, invitation, dates):
     if dates.project_version != invitation.version:
         raise HTTPException(409, "The project changed. Reload and request consent for the current dates.")
     today = datetime.now(timezone(timedelta(hours=8))).date()
@@ -118,7 +119,12 @@ def validate_period(invitation, dates):
             or dates.end_date > invitation.project_end or dates.start_date > dates.end_date
             or dates.end_date < today or (dates.end_date - dates.start_date).days > 1095):
         raise HTTPException(422, "Choose a valid assignment period within the current project dates.")
-    if not has_active_employment(invitation, dates.start_date, dates.end_date):
+    authority = EmploymentAuthority(db, invitation.employee_id)
+    eligible = (invitation.is_active and authority.covers(today, today)
+                and authority.covers(max(today, dates.start_date), dates.end_date)) if authority.reconciled else (
+                    has_active_employment(invitation, dates.start_date, dates.end_date)
+                )
+    if not eligible:
         raise HTTPException(422, "The dates must fall within verified active employment.")
 
 
@@ -165,7 +171,7 @@ def preview(db, invitation_id, manager_id, dates=None):
                               start_date=saved.start_date if saved else invitation.project_start,
                               end_date=saved.end_date if saved else invitation.project_end)
     try:
-        validate_terms(invitation, dates)
+        validate_terms(db, invitation, dates)
         availability = check_capacity(db, invitation, dates)
     except HTTPException as exc:
         if exc.status_code != 422:
@@ -178,7 +184,7 @@ def preview(db, invitation_id, manager_id, dates=None):
 
 def propose(db, invitation_id, manager_id, dates):
     invitation = context(db, invitation_id, manager_id, lock=True)
-    validate_terms(invitation, dates)
+    validate_terms(db, invitation, dates)
     if existing_assignment(db, invitation):
         raise HTTPException(409, "This employee already has a record for the project.")
     result = check_capacity(db, invitation, dates)
@@ -203,7 +209,7 @@ def accept_dates(db, invitation_id, employee_id, reference):
     saved = proposal(db, invitation_id)
     if not saved or saved.proposal_id != reference.proposal_id:
         raise HTTPException(409, "The proposed dates changed. Refresh the inbox.")
-    validate_terms(invitation, saved)
+    validate_terms(db, invitation, saved)
     rows(db, """
         UPDATE invitation_assignment_proposals SET accepted_at=coalesce(accepted_at,clock_timestamp())
         WHERE invitation_id=:id
@@ -223,7 +229,7 @@ def confirm(db, invitation_id, manager_id, reference):
     saved = proposal(db, invitation_id)
     if not saved or saved.proposal_id != reference.proposal_id or saved.accepted_at is None:
         raise HTTPException(409, "The employee must confirm the proposed assignment dates first.")
-    validate_terms(invitation, saved)
+    validate_terms(db, invitation, saved)
     result = check_capacity(db, invitation, saved)
     if result["blockers"]:
         raise HTTPException(409, " ".join(result["blockers"]))

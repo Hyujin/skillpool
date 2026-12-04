@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
 from app.main import app
-from app.modules import hr_onboarding
+from app.modules.hr import onboarding as hr_onboarding
 from app.modules.auth.router import get_db
 from app.shared.models import Base, Employee
 
@@ -146,8 +146,13 @@ def test_return_correct_reverify_resubmit_and_link(client, db_session):
     hr, admin, path, pid = fixture(db_session)
     email = "onboarding-link@example.com"
     target, _ = account(db_session, "employee", email=email, name="Corrected Name")
+    discovery = ADMIN + "/account-discovery"
+    assert client.post(discovery, headers=hr, json={"work_email": email}).status_code == 403
+    assert client.post(discovery, headers=admin, json={"work_email": "absent@example.com"}).json() == {"state": "no_match"}
+    assert client.post(discovery, headers=admin, json={"work_email": email}).json() == {"state": "available"}
     hid = pending(client, path, hr, email)
-    assert client.get(f"{ADMIN}/{hid}", headers=admin).json()["match"] == "conflict"
+    initial = client.get(f"{ADMIN}/{hid}", headers=admin).json()
+    assert initial["match"] == "conflict" and initial["match_issue"] == "identity_mismatch"
     assert link(client, hid, admin, target).status_code == 409
     assert client.patch(path + "/identity", headers=hr,
                         json={"version": 1, "prospect_name": "Corrected Name"}).status_code == 200
@@ -162,6 +167,7 @@ def test_return_correct_reverify_resubmit_and_link(client, db_session):
     second = accepted.json()["id"]
     assert client.get(f"{ADMIN}/{second}", headers=admin).json()["candidate_id"] == target
     assert link(client, second, admin, target).json() == {"state": "linked"}
+    assert client.post(discovery, headers=admin, json={"work_email": email}).json() == {"state": "linked"}
     assert [row["state"] for row in client.get(path + "/history", headers=hr).json()["records"]] == ["linked","returned"]
     assert db_session.scalar(text("SELECT employee_id FROM hr_personnel WHERE id=:id"), {"id": pid}) == target
     assert "verification_invalidated" in db_session.execute(text(
@@ -184,6 +190,8 @@ def test_existing_account_conflicts(client, db_session, conflict):
         db_session.execute(text("UPDATE employees SET is_active=false WHERE id=:id"), {"id": target})
     if conflict == "ambiguous":
         account(db_session, "employee", email=email.upper())
+    issue = "ineligible_account" if conflict == "inactive" else conflict
+    assert client.get(f"{ADMIN}/{hid}", headers=admin).json()["match_issue"] == issue
     assert link(client, hid, admin, target).status_code == 409
     assert client.post(f"{ADMIN}/{hid}/provision", headers=admin, json={"version":1}).status_code == 409
     assert client.get(path, headers=hr).json()["handoff"]["state"] == "pending"

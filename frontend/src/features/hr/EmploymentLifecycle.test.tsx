@@ -86,6 +86,63 @@ it("does not expose employment actions for a scoped denial", async () => {
   expect(screen.queryByRole("button", { name: "Commence employment" })).not.toBeInTheDocument();
 });
 
+it("requires explicit initial placement confirmation when correcting commencement", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path.endsWith("/commencement-correction")) {
+      expect(JSON.parse(String(options?.body))).toEqual({
+        version: "current-version", reason: "Verified source record.", effective_on: "2026-11-29",
+        department_id: 1, unit_id: null, job_title_id: 2, placement_effective_on: "2026-11-29",
+        placement_confirmed: true,
+      });
+      return json({ episode_id: 4, version: "next-version" }, 201);
+    }
+    if (path.includes("/history")) return json({
+      records: [{ id: 4, starts_on: "2026-12-01", ends_before: null, classification: "REGULAR" }], next_cursor: null,
+    });
+    if (path.includes("/units")) return json({ records: [], next_cursor: null });
+    return json({ as_of: asOf, version: "current-version", status: "active", historical_corrections_available: true });
+  });
+  const user = userEvent.setup();
+  render(<EmploymentLifecycle id="9" departments={departments} titles={titles} />);
+  await user.click(await screen.findByRole("button", { name: "Correct commencement" }));
+  await user.type(screen.getByLabelText("Corrected commencement date"), "2026-11-29");
+  await user.selectOptions(screen.getByLabelText("Placement department"), "1");
+  await user.selectOptions(screen.getByLabelText("Placement job title"), "2");
+  await user.type(screen.getByLabelText("Initial placement effective date"), "2026-11-29");
+  await user.type(screen.getByLabelText("Correction reason"), "Verified source record.");
+  await user.click(screen.getByRole("button", { name: "Save historical correction" }));
+  expect(fetchApi.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  await user.click(screen.getByLabelText("I verified the initial organizational placement."));
+  await user.click(screen.getByRole("button", { name: "Save historical correction" }));
+  expect(await screen.findByText("Historical correction saved.")).toBeInTheDocument();
+});
+
+it("confirms the versioned employment cutover separately from linking", async () => {
+  vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  let reconciled = false;
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path.endsWith("/reconcile")) {
+      expect(options?.method).toBe("POST");
+      expect(JSON.parse(String(options?.body))).toEqual({ version: "current-version" });
+      reconciled = true;
+      return json({ episode_id: 4, version: "next-version" }, 201);
+    }
+    if (path.includes("/history")) return json({ records: [], next_cursor: null });
+    return json({ as_of: asOf, version: "current-version", status: "active",
+      employment_authority: reconciled ? "hr" : "legacy", can_reconcile: !reconciled });
+  });
+  const user = userEvent.setup();
+  render(<EmploymentLifecycle id="9" departments={departments} titles={titles} />);
+  const action = await screen.findByRole("button", { name: "Confirm HR employment authority" });
+  expect(screen.getByText(/Legacy employment record/)).toBeInTheDocument();
+  await user.click(action);
+  expect(reconciled).toBe(false);
+  await user.click(action);
+  expect(await screen.findByText(/Verified HR employment/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm HR employment authority" })).not.toBeInTheDocument();
+});
+
 
 it("retains the current unit when changing only a job title", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);

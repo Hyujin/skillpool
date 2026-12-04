@@ -2,6 +2,24 @@
 
 # Stage 11 implementation and acceptance plan
 
+## Mission 4 employment authority
+
+The backend HR package (`backend/app/modules/hr/`) contains personnel, onboarding, employment (including authority confirmation), department scope, and reconciliation exceptions. The shared `employment_authority.py` module owns the employment queries and capability checks consumed by HR, Staffing, and Performance. Manager-owned handover endpoints and their response projection remain in the Manager package.
+
+Administrator-approved account linkage establishes identity. The legacy employment record remains authoritative until scoped HR separately confirms the employment dates on the Employment page. Confirmation requires the latest classified episode and permissions for each department represented in that episode. The action stores its actor, timestamp and reviewed employment version in the append-only reconciliation table and increments the employment version in the same transaction.
+
+Apply migration 021 after 019 and 020 using the established versioned procedure. The migration creates no reconciliation records for existing employees. Once HR authority is confirmed, an inclusive staffing or PPR date range must fit within an applicable HR episode. The stored separation date is exclusive. A review spanning a gap is ineligible for new creation. Existing evaluation records and staffing commitments are retained.
+
+Migration 022 adds resignation notices and project handovers. Recording a notice schedules the effective separation in the same transaction. Other separation categories create handovers without a fabricated notice date. Managers see versioned handover progress for their own projects and can close assignments through the existing assignment action. Manager responses contain the effective end date and assignment information. HR reasons and notice receipt dates stay in the HR workflow. Scoped HR sees progress counts where the episode history is visible.
+
+The Administrator handoff offers an exact-email discovery check and distinguishes ambiguous, already linked, mismatched and ineligible verified-email matches. The discovery result includes only a match state. The finalized link still requires a current verified handoff and separate Administrator confirmation. An existing PPR outside a confirmed HR interval displays a review indicator to users with existing evaluation access. The indicator does not change the workflow or disclose underlying HR dates.
+
+Migration 023 supports corrections to the first day no longer employed on an already closed or scheduled-to-close episode. HR needs current-personnel scope and every department represented in the affected episode. The previous and corrected dates, reason, actor, timestamp and version are preserved. The database still rejects episode overlap and preserves the original separation event. Managers with an existing handover see the corrected date and a review flag. A correction does not alter assignment terms or evaluation outcomes.
+
+Migration 024 uses a separate immutable history for commencement, organizational placement, and separation category. A commencement correction requires explicit verification of the initial department, applicable unit, job title and placement date. The first placement and commencement dates must match. Existing transfer order is preserved, PostgreSQL checks episode overlap, and a deferred constraint verifies the final placement chronology. Current and original department grants are enforced before correction. Original lifecycle events remain in the audit history, and separation-category corrections preserve the original event with a separate effective category correction.
+
+Migration 025 adds the HR Reconciliation exceptions workspace. The queue derives discrepancies from current scope and the source records. HR can record a versioned review acknowledgement with a reason. An unresolved assignment or conflicting employment state stays visible until the authorized source workflow resolves it. A new employment version makes a prior acknowledgement stale. Assignment and PPR views show a review flag only within their existing authorization boundaries and omit underlying HR history. The review queue carries no PPR identifiers, content, or evaluation counts.
+
 ## Automatic intake references
 
 Apply migration 020 after 019 through the versioned SQL procedure before deploying the new intake form. Creation uses the existing `POST /hr/personnel` contract with `prospect_name` and `department_id`. Unit and job title remain optional. The response includes `intake_reference`. Older clients may supply a valid explicit reference outside the generated format. The API reserves that format uniformly so callers cannot use creation errors to probe for a reference in another department.

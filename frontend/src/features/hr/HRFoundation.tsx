@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
 import { PersonnelOnboarding } from "./Onboarding";
 import EmploymentLifecycle from "./EmploymentLifecycle";
+import ReconciliationExceptions from "./ReconciliationExceptions";
 import { employmentStatuses, lastEmployedDay } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
@@ -339,6 +340,7 @@ export default function HRFoundation({ section }: { section: string }) {
   const organizable = ["new", "record", "organization", "employment"].includes(section);
   const { data, error, reload } = useResource<Organization>(organizable ? "/organization" : null);
   if (section === "personnel") return <Directory />;
+  if (section === "exceptions") return <ReconciliationExceptions />;
   if (!organizable) return <Overview />;
   if (!data) return <Feedback error={error} retry={reload} />;
   if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}`} id={id} organization={data}

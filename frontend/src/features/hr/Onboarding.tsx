@@ -13,6 +13,7 @@ type Onboarding = {
 type Review = Handoff & {
   prospect_name: string; work_email: string; department: string; intake_reference: string;
   verification_current: boolean; match?: "none" | "eligible" | "conflict"; candidate_id?: number;
+  match_issue?: "ambiguous" | "already_linked" | "identity_mismatch" | "ineligible_account" | "stale_verification" | null;
 };
 type Page<T> = { records: T[]; next_cursor: number | null };
 
@@ -186,6 +187,8 @@ export function AccountHandoffReview() {
   const [reason, setReason] = useState("identity_mismatch");
   const [notice, setNotice] = useState("");
   const [code, setCode] = useState("");
+  const [discovery, setDiscovery] = useState("");
+  const lookup = useAction();
   const action = useAction();
   const queue = useData<Page<Review>>(`${administration}?cursor=${cursor}`);
   const detail = useData<Review>(selected ? `${administration}/${selected}` : null);
@@ -219,6 +222,31 @@ export function AccountHandoffReview() {
 
   return <div className="hr-fields">
     <h2>Pending account handoffs</h2>
+    <details>
+      <summary>Check an existing account</summary>
+      <form className="hr-actions" onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        setDiscovery("");
+        void lookup.run(async () => {
+          const result = await mutation<{ state: "no_match" | "ambiguous" | "linked" | "available" | "ineligible" }>(
+            `${administration}/account-discovery`, { work_email: String(fields.get("email")).trim() },
+          );
+          setDiscovery({
+            no_match: "No account matches this email.",
+            ambiguous: "Multiple accounts match this email. Resolve the conflict before linking.",
+            linked: "The matching account is already linked.",
+            available: "An unlinked employee account matches. Use a verified handoff to confirm ownership.",
+            ineligible: "The matching account is ineligible for an existing-employee handoff.",
+          }[result.state]);
+        });
+      }}>
+        <label>Exact account email<input name="email" inputMode="email" required maxLength={254} /></label>
+        <button disabled={lookup.busy}>Check account</button>
+      </form>
+      {lookup.error && <p role="alert">{lookup.error}</p>}
+      {discovery && <p role="status">{discovery}</p>}
+    </details>
     {notice && <p role="status">{notice}</p>}
     {code && <div>
       <label>Activation code<input readOnly value={code} /></label>
@@ -244,6 +272,12 @@ export function AccountHandoffReview() {
         : record.match === "eligible" ? "Name and verified email match an eligible account. Independently confirm identity before linking."
           : record.match === "none" ? "No account uses the verified work email." : "Account or identity conflict. Return for correction."}</p>
       <div className="account-actions">
+        {record.verification_current && record.match_issue && record.match_issue !== "stale_verification" && <p>{{
+          ambiguous: "More than one account matches the verified email.",
+          already_linked: "This account is already linked to a personnel record.",
+          identity_mismatch: "The verified name differs from the name on the matching account.",
+          ineligible_account: "The matching account is inactive, pending activation, or has an incompatible role.",
+        }[record.match_issue]}</p>}
         {record.verification_current && record.match === "eligible" && <button type="button" disabled={action.busy}
           onClick={() => decide("link")}>Confirm identity and link account</button>}
         {record.verification_current && record.match === "none" && <button type="button" disabled={action.busy}

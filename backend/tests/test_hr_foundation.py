@@ -126,7 +126,7 @@ def test_history_is_read_only_and_episodes_cannot_overlap(client, db_session, sc
 
 def test_audit_failure_rolls_back_creation(client, db_session, scoped, monkeypatch):
     hr_id, headers, department, _ = scoped
-    from app.modules import hr
+    from app.modules.hr import personnel as hr
 
     def fail_audit(db, *args, **kwargs):
         db.execute(text("SELECT 1 / 0"))

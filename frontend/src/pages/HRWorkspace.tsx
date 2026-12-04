@@ -18,6 +18,7 @@ export default function HRWorkspace({ employee, onLogout }: { employee: Employee
       { label: "HR", items: [
         { label: "Overview", icon: "home", to: "/hr", active: section === "overview" },
         { label: "Personnel", icon: "people", to: "/hr?section=personnel", active: ["personnel", "new", "record", "employment"].includes(section) },
+        { label: "Reconciliation exceptions", icon: "inbox", to: "/hr?section=exceptions", active: section === "exceptions" },
         { label: "Organization", icon: "people", to: "/hr?section=organization", active: section === "organization" },
         ...plannedAreas.map(area => ({ ...area, disabled: true, action: () => false, badge: <span>Coming Soon</span> })),
       ] },

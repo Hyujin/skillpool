@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import Permission, enforce_permission
 from app.modules.auth.router import INACTIVE_ACCOUNT, get_db, require_permission
-from app.modules import hr_scope
-from app.modules.hr_scope import SCOPED
+from app.modules.hr import scope as hr_scope
+from app.modules.employment_authority import has_historical_corrections
+from app.modules.hr.scope import SCOPED
 from app.shared.models import Employee
 
 
@@ -232,9 +233,11 @@ def write(db, sql, params, *duplicate_constraints):
 
 def details(db, actor, record_id):
     row = personnel_scope(db, actor, record_id)
+    archival = hr_scope.AUDITED_DEPARTMENTS_VISIBLE if has_historical_corrections(db) else "true"
     episodes = mappings(db, f"""
         SELECT starts_on, ends_before FROM hr_employment_episodes e
         WHERE personnel_id=:id AND ({hr_scope.episode_visibility(hr_scope.has_lifecycle(db))})
+          AND ({archival})
         ORDER BY starts_on DESC, id DESC
     """, id=record_id, actor=actor, intake=row.intake_department_id).all()
     return Details(**row, employment_episodes=episodes)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
+from app.modules.employment_authority import EmploymentAuthority
 
 InvitationStatus = Literal["PENDING", "ACCEPTED", "DECLINED", "EXPIRED", "CANCELED"]
 
@@ -73,6 +74,16 @@ def respond_to_invitation(
     db: Session, employee_id: int, invitation_id: int, payload: InvitationResponseInput,
 ) -> InvitationResponseResult:
     params = {"employee": employee_id, "id": invitation_id, "status": payload.status}
+    if payload.status == "ACCEPTED":
+        db.execute(text("SELECT id FROM employees WHERE id=:employee FOR UPDATE"), params)
+        authority = EmploymentAuthority(db, employee_id)
+        if authority.reconciled:
+            pending = db.scalar(text("""
+                SELECT 1 FROM project_invitations WHERE id=:id AND employee_id=:employee AND status='PENDING'
+            """), params)
+            day = db.scalar(text("SELECT (statement_timestamp() AT TIME ZONE 'Asia/Manila')::date"))
+            if pending and not authority.covers(day, day):
+                raise HTTPException(409, "Active employment is required to accept this invitation.")
     row = db.execute(text("""
         UPDATE project_invitations
         SET status = :status, responded_at = clock_timestamp()

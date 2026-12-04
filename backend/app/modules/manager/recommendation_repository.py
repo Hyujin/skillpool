@@ -4,6 +4,7 @@ Never reflect/serialize entire HR models: even sensitive columns on otherwise
 useful tables (employees, employee_employment, certifications) are not selected.
 """
 from sqlalchemy import text
+from app.modules.employment_authority import directory_eligibility
 
 
 FACTS = text("""
@@ -48,4 +49,22 @@ SELECT jsonb_build_object(
 
 def load_facts(db, project_id, owner_id):
     # Contains no INSERT, UPDATE, row lock, commit, sequence access or HR notes.
-    return db.execute(FACTS, {"project_id": project_id, "owner_id": owner_id}).scalar_one()
+    legacy = "j.employment_status='ACTIVE' OR j.employment_status IS NULL"
+    eligibility = directory_eligibility(db, legacy, "e.id")
+    statement = FACTS
+    if eligibility != legacy:
+        statement = text(FACTS.text.replace(legacy, eligibility).replace(
+            "'employment_status',j.employment_status,",
+            "'employment_status',j.employment_status,'hr_covers_project',hr.covers_project,",
+        ).replace("LEFT JOIN employee_availability a", """LEFT JOIN LATERAL (
+              SELECT coalesce(episode.starts_on<=greatest(project.start_date,
+                      (statement_timestamp() AT TIME ZONE 'Asia/Manila')::date) AND
+                      (episode.ends_before IS NULL OR episode.ends_before>project.end_date), false) AS covers_project
+              FROM hr_personnel p
+              JOIN hr_employment_reconciliations r ON r.personnel_id=p.id
+              JOIN hr_employment_episodes episode ON episode.personnel_id=p.id
+              JOIN projects project ON project.id=:project_id AND project.created_by=:owner_id AND project.source='manager'
+              WHERE p.employee_id=e.id AND daterange(episode.starts_on,episode.ends_before,'[)') @>
+                    ((statement_timestamp() AT TIME ZONE 'Asia/Manila')::date)
+          ) hr ON true LEFT JOIN employee_availability a"""))
+    return db.execute(statement, {"project_id": project_id, "owner_id": owner_id}).scalar_one()

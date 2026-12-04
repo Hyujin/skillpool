@@ -38,9 +38,10 @@ from app.modules.files.router import router as files_router
 from app.modules.manager.router import router as manager_router
 from app.modules.performance import router as performance_router
 from app.modules.profile import router as profile_router
-from app.modules.hr import router as hr_router
-from app.modules.hr_onboarding import router as hr_onboarding_router
-from app.modules.hr_employment import router as hr_employment_router
+from app.modules.hr.personnel import router as hr_router
+from app.modules.hr.onboarding import router as hr_onboarding_router
+from app.modules.hr.employment import router as hr_employment_router
+from app.modules.hr.reconciliation_exceptions import router as hr_reconciliation_exceptions_router
 # [END] APP-008
 
 
@@ -67,6 +68,7 @@ app.include_router(profile_router)
 app.include_router(hr_router)
 app.include_router(hr_onboarding_router)
 app.include_router(hr_employment_router)
+app.include_router(hr_reconciliation_exceptions_router)
 
 # [END] APP-002
 

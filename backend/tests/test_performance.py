@@ -68,6 +68,34 @@ def evaluation(client, author, track, **period):
     return checked(client.post("/performance", headers=headers(author), json={"track": track, **period}), 201)["id"]
 
 
+def test_reconciled_ppr_uses_hr_periods_without_rewriting_existing_evaluations(client, db_session, review_people):
+    employee, _, _, _, _, _, _, _ = review_people
+    department = db_session.scalar(text("INSERT INTO departments(name) VALUES ('PPR reconciliation') RETURNING id"))
+    person = db_session.scalar(text("""
+        INSERT INTO hr_personnel(department_id, intake_reference, employee_id)
+        VALUES (:department,'PPR-CUTOVER',:employee) RETURNING id
+    """), {"department": department, "employee": employee.id})
+    old = evaluation(client, employee, "employee", year=2026, quarter=1)
+    episode = db_session.scalar(text("""
+        INSERT INTO hr_employment_episodes(personnel_id, starts_on, ends_before, classification)
+        VALUES (:person,'2026-04-01','2026-07-01','REGULAR') RETURNING id
+    """), {"person": person})
+    admin_id = review_people[5].id
+    db_session.execute(text("""
+        INSERT INTO hr_employment_reconciliations(personnel_id,episode_id,actor_id,employment_version)
+        VALUES (:person,:episode,:admin,1)
+    """), {"person": person, "episode": episode, "admin": admin_id})
+    result = client.get("/performance/options", headers=headers(employee))
+    keys = {period["key"] for period in checked(result)["periods"]}
+    assert "2026-Q2" in keys and "2026-Q3" not in keys
+    evaluation(client, employee, "employee", year=2026, quarter=2)
+    result = client.post("/performance", headers=headers(employee),
+                         json={"track": "employee", "year": 2026, "quarter": 3})
+    assert result.status_code == 422
+    existing = checked(client.get(f"/performance/{old}", headers=headers(employee)))
+    assert existing["status"] == "DRAFT" and existing["employment_review_required"] is True
+
+
 def record(client, author, item):
     return checked(client.get(f"/performance/{item}", headers=headers(author)))
 
@@ -965,20 +993,20 @@ def test_equivalent_period_creations_serialize_across_fiscal_close(disposable_re
     with Session(engine, expire_on_commit=False) as db, db.begin():
         employee, _, _, _, _, _, _, _ = review_people.__wrapped__(db, monkeypatch)
 
+    barrier = Barrier(2)
+
     def isolated():
         with Session(engine) as db:
+            barrier.wait(timeout=10)
             yield db
 
     business_date = ContextVar("business_date")
     resolve = performance.resolve_context
-    barrier = Barrier(2)
 
-    def resolve_on_either_side_of_close(db, actor, payload):
+    def resolve_on_either_side_of_close(db, actor, payload, **kwargs):
         token = business_date.set(date(2026, 9, 30) if payload.calendar == "fiscal" else date(2026, 10, 1))
         try:
-            terms = resolve(db, actor, payload)
-            barrier.wait(timeout=10)
-            return terms
+            return resolve(db, actor, payload, **kwargs)
         finally:
             business_date.reset(token)
 

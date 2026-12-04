@@ -13,7 +13,7 @@ from app.modules.auth.accounts import (
     AccountInput, PENDING_PASSWORD, SYNTHETIC_DOMAIN, email_key, provision, require_activation_schema,
 )
 from app.modules.auth.router import INACTIVE_ACCOUNT, require_permission
-from app.modules.hr import Db, Input, Positive, PrivateRoute, ProspectName, audit, lock_actor, lock_scope, mappings, personnel_scope
+from app.modules.hr.personnel import Db, Input, Positive, PrivateRoute, ProspectName, audit, lock_actor, lock_scope, mappings, personnel_scope
 from app.shared.models import Employee
 
 router = APIRouter(tags=["HR onboarding"], route_class=PrivateRoute)
@@ -41,6 +41,14 @@ ADMIN_FIELDS = """
 
 class Version(Input):
     version: Positive
+
+
+class AccountDiscovery(Input):
+    work_email: EmailStr
+
+
+class AccountDiscoveryResult(BaseModel):
+    state: Literal["no_match", "ambiguous", "linked", "available", "ineligible"]
 
 
 class Identity(Version):
@@ -145,6 +153,7 @@ class ReviewDetails(ReviewItem):
     verified_at: datetime
     match: Literal["none", "eligible", "conflict"]
     candidate_id: int | None
+    match_issue: Literal["ambiguous", "already_linked", "identity_mismatch", "ineligible_account", "stale_verification"] | None = None
 
 
 def ready(db):
@@ -329,11 +338,37 @@ def candidates(db, email):
 
 
 def eligible(matches, name):
-    if len(matches) != 1:
-        return False
+    return bool(matches) and match_issue(matches, name) is None
+
+
+def match_issue(matches, name):
+    if len(matches) > 1:
+        return "ambiguous"
+    if not matches:
+        return None
     account = matches[0]
-    return (account.role.lower() == "employee" and account.is_active and account.activated and not account.linked
-            and normalized_name(account.full_name) == normalized_name(name))
+    if normalized_name(account.full_name) != normalized_name(name):
+        return "identity_mismatch"
+    if account.linked:
+        return "already_linked"
+    if not (account.role.lower() == "employee" and account.is_active and account.activated):
+        return "ineligible_account"
+    return None
+
+
+@router.post(ADMIN_PATH + "/account-discovery", response_model=AccountDiscoveryResult)
+def discover_account(payload: AccountDiscovery, db: Db, actor: Reviewer):
+    ready(db)
+    matches = candidates(db, email_key(payload.work_email))
+    if not matches:
+        return {"state": "no_match"}
+    if len(matches) != 1:
+        return {"state": "ambiguous"}
+    row = matches[0]
+    state = "linked" if row.linked else (
+        "available" if row.role.lower() == "employee" and row.is_active and row.activated else "ineligible"
+    )
+    return {"state": state}
 
 
 @router.get(ADMIN_PATH + "/{handoff_id}", response_model=ReviewDetails)
@@ -342,9 +377,11 @@ def admin_detail(handoff_id: Positive, db: Db, actor: Reviewer):
     row = mappings(db, ADMIN_FIELDS + " WHERE h.id=:id AND h.state='pending'", id=handoff_id).one_or_none()
     if row is None:
         raise HTTPException(404, "Pending handoff not found.")
-    matches = candidates(db, row.work_email)
-    match = "none" if not matches else "eligible" if eligible(matches, row.prospect_name) else "conflict"
-    return {**row, "match": match, "candidate_id": matches[0].id if match == "eligible" else None}
+    matches = candidates(db, row.work_email) if row.verification_current else []
+    issue = match_issue(matches, row.prospect_name) if row.verification_current else "stale_verification"
+    match = "conflict" if issue else "eligible" if matches else "none"
+    return {**row, "match": match, "match_issue": issue,
+            "candidate_id": matches[0].id if match == "eligible" else None}
 
 
 def admin_pending(db, actor, handoff_id, version, *, approval=False):

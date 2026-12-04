@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.modules.manager.assignment_history import DAY, manila_day
 from app.modules.manager.assignments import rows
-from app.modules.manager.workforce_calendar import FACTS, applicable_capacity, calendar_parameters, summarize, windows
+from app.modules.manager.workforce_calendar import (
+    FACTS, applicable_capacity, calendar_parameters, capacity_statement, summarize, windows,
+)
 
 REPORT_FACTS = f"""
 WITH capacity AS ({FACTS}), skill_records AS (
@@ -77,7 +79,7 @@ def workforce_analytics(db: Session, manager_id: int, start: date, end: date, pr
         raise HTTPException(404, "Manager project not found.")
     as_of = datetime.now(timezone.utc)
     today = manila_day(as_of)
-    data = rows(db, REPORT_FACTS, **calendar_parameters(
+    data = rows(db, capacity_statement(db, REPORT_FACTS), **calendar_parameters(
         manager_id, start, end, today, roster_project=project_id), today=today).one()
     demand, incomplete_plans = skill_demand(data.plans, data.catalog)
     periods = list(windows(start, end, "week"))

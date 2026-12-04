@@ -1,8 +1,10 @@
 import type { RefObject } from "react";
+import { useState } from "react";
 import type { ManagerProject, ManagerSection, Skill } from "../../api/managerApi";
 import ProjectRecommendations, { type StaffingActions } from "../../components/ProjectRecommendations";
 import ProjectStaffingTimeline from "./ProjectStaffingTimeline";
 import TeamStaffingOverview from "../../components/TeamStaffingOverview";
+import ProjectOffboarding from "./ProjectOffboarding";
 import ProjectEditor from "./ProjectEditor";
 import type { ProjectEditorState } from "./useProjectEditor";
 
@@ -13,6 +15,7 @@ export default function ProjectWorkspace({ project, projects, catalog, section, 
   onSection: (section: ManagerSection) => void; onSelect: (project: ManagerProject) => void;
   onBack: () => void; onEdit: () => void; editor: ProjectEditorState; loading: boolean; onReload: () => void; staffingActions: RefObject<StaffingActions | null>;
 }) {
+  const [assignmentRevision, setAssignmentRevision] = useState(0);
   return <section className="project-workspace" aria-label="Project workspace">
     <header className="manager-panel project-workspace-header">
       <div className="project-workspace-toolbar"><button type="button" onClick={onBack} disabled={editor.saving}>Back to projects</button>
@@ -82,8 +85,11 @@ export default function ProjectWorkspace({ project, projects, catalog, section, 
       hidden={section !== "Staffing Progress"}>
       {section === "Staffing Progress" && <TeamStaffingOverview key={project.version}
         projectId={project.id} version={project.version}
+        onAssignmentsChanged={() => setAssignmentRevision(value => value + 1)}
         onRole={index => { onSection("Staffing"); staffingActions.current?.findCandidates(index); }}
         onInvitations={role => { onSection("Staffing"); staffingActions.current?.viewInvitations(role); }} />}
+      {section === "Staffing Progress" && <ProjectOffboarding key={`offboarding-${project.id}`}
+        projectId={project.id} assignmentRevision={assignmentRevision} />}
     </div>
     <div role="tabpanel" id="project-Timeline" aria-labelledby="project-tab-Timeline" hidden={section !== "Timeline"}>
       {section === "Timeline" && <ProjectStaffingTimeline key={project.version} project={project} />}

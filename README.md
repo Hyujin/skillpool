@@ -84,6 +84,11 @@ and the intended database connection:
 | 018 | `backend/migrations/018_hr_onboarding.sql` | Adds onboarding verification, account handoffs, and append-only events. Requires 017, with 013 required for issuing activation grants. |
 | 019 | `backend/migrations/019_hr_employment_lifecycle.sql` | Extends 017 episodes, adds effective-dated placement and immutable lifecycle events, and keeps account and staffing data intact. |
 | 020 | `backend/migrations/020_hr_intake_reference.sql` | Adds automatic HR intake references with a PostgreSQL sequence and collision reservations. Preserves existing references. |
+| 021 | `backend/migrations/021_hr_employment_authority.sql` | Adds immutable, explicit HR employment reconciliation after verified account linkage. Requires 019. |
+| 022 | `backend/migrations/022_hr_project_offboarding.sql` | Adds immutable resignation notice and project handover records. Requires 019. |
+| 023 | `backend/migrations/023_hr_employment_corrections.sql` | Adds an immutable correction history and permits an audited correction to a closed episode’s separation date. Requires 019. |
+| 024 | `backend/migrations/024_hr_historical_corrections.sql` | Adds audited commencement, placement and separation-category corrections. Requires 023. |
+| 025 | `backend/migrations/025_hr_reconciliation_exception_reviews.sql` | Adds immutable review acknowledgements for scoped reconciliation exceptions. Apply after 021–024. |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings

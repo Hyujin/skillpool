@@ -15,6 +15,7 @@ from app.shared.models import Employee, ManagerProjectBrief, Project, Skill
 from app.modules.projects.invitation_chat import SentInvitation, list_sent_invitations
 from app.modules.manager.invitation_overview import InboxFilter, ReadCursor, manager_inbox, mark_read, staffing_progress
 from app.modules.manager.assignment_lifecycle import Modification, TerminalRequest, finalize, project_assignments, propose_change
+from app.modules.manager import project_offboarding
 from app.modules.manager.workforce_calendar import Granularity, workforce_calendar
 from app.modules.manager.workforce_analytics import workforce_analytics
 from app.modules.manager.staffing_calendar import StaffingCalendar, staffing_calendar
@@ -232,6 +233,19 @@ def employee_directory(q: str = Query(min_length=2, max_length=100),
 def sent_project_invitations(project_id: int = Path(ge=1, le=2147483647),
                              db: Session = Depends(get_db), manager: Employee = Depends(require_manager_invitations)):
     return list_sent_invitations(db, manager.id, project_id)
+
+
+@router.get("/projects/{project_id}/offboarding")
+def project_handover(project_id: int = Path(ge=1, le=2147483647), cursor: int = Query(default=0, ge=0),
+                     db: Session = Depends(get_db), manager: Employee = Depends(require_manager_assignments)):
+    return project_offboarding.list_tasks(db, project_id, manager.id, cursor)
+
+
+@router.patch("/projects/{project_id}/offboarding/{task_id}")
+def update_project_handover(payload: project_offboarding.HandoverUpdate,
+                            project_id: int = Path(ge=1, le=2147483647), task_id: int = Path(ge=1),
+                            db: Session = Depends(get_db), manager: Employee = Depends(require_manager_assignments)):
+    return project_offboarding.record_progress(db, project_id, manager.id, task_id, payload)
 
 
 @router.post("/projects/{project_id}/invitations", response_model=InvitationCreated,

@@ -5,6 +5,7 @@ interface Assignment {
   id: number; employee_name: string; role: string; start_date: string | null; end_date: string | null;
   allocation_percent: number | null; status: string; lifecycle_version: number; project_version: number;
   completed_at: string | null; cancelled_at: string | null; effective_end_date: string | null;
+  employment_review_required?: boolean;
   cancellation_reason: string | null; pending_change_id: number | null; stale_change: boolean;
   proposed_start_date: string | null; proposed_end_date: string | null; proposed_allocation: number | null;
 }
@@ -81,6 +82,7 @@ export default function AssignmentLifecycle({ projectId, refreshKey, onChanged }
     <ul className="sent-invitation-list">{assignments.map(item => <li key={item.id}>
       <strong>{item.employee_name}</strong>
       <p>{item.role} · {terms(item.start_date, item.end_date, item.allocation_percent)} · {item.status}</p>
+      {item.employment_review_required && <p>Review assignment dates after an employment correction.</p>}
       {item.pending_change_id && <p>{item.stale_change ? "Outdated change request" : "Awaiting employee consent"} · {
         terms(item.proposed_start_date, item.proposed_end_date, item.proposed_allocation)}</p>}
       {(item.completed_at || item.cancelled_at) && <p>{item.effective_end_date

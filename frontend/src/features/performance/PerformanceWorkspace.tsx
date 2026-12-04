@@ -14,6 +14,7 @@ type Summary = {
 };
 type Evaluation = Summary & {
   can_review: boolean; criteria: Criterion[]; reviewer_name: string;
+  employment_review_required?: boolean;
   annual_wait_until: string | null;
   overdue?: boolean;
   today?: string;
@@ -208,6 +209,9 @@ function EvaluationForm({ record, submit, busy }: {
   const requireComments = author || reviewer;
   const assessment = () => ({ criteria, comments, development: note(development) });
   return <article className="performance-detail" aria-busy={busy}>
+    {record.employment_review_required && <p role="status">
+      This evaluation period needs review against verified employment dates. The existing evaluation is retained.
+    </p>}
     <h3>{record.project_name ?? record.subject_name} · {periodName(record.period_key)}</h3>
     <p>{record.period_start} to {record.period_end} · {title(record.status)}</p>
     {late && record.submission && <p><strong>Submitted late.</strong> Original deadline {record.submission.original_deadline}.

@@ -9,7 +9,7 @@ import uvicorn
 
 from app.core.database import engine
 from app.main import app
-from app.modules import hr_scope
+from app.modules.hr import scope as hr_scope
 from app.modules.auth.router import password_hash
 
 

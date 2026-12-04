@@ -139,11 +139,15 @@ def rank(facts, request, now=None, *, include_evaluated=False):
         # Existing staff are not recommended for a second assignment to the same project.
         if any(a["project_id"] == project["id"] for a in person["assignments"]): continue
         gaps, flags = [], ["Skills and experience are recorded claims; PPR is not used"]
-        if person["employment_status"] != "ACTIVE": gaps.append("Employment eligibility is unknown")
-        hire, separation = as_date(person["hire_date"]), as_date(person["separation_date"])
-        if not hire: gaps.append("Hire date is unknown")
-        elif hire > brief.start_date: gaps.append("Employment starts after the project")
-        if separation and separation < brief.end_date: gaps.append("Employment ends before the project")
+        if person.get("hr_covers_project") is not None:
+            if not person["hr_covers_project"]:
+                gaps.append("Verified employment does not cover the project dates")
+        else:
+            if person["employment_status"] != "ACTIVE": gaps.append("Employment eligibility is unknown")
+            hire, separation = as_date(person["hire_date"]), as_date(person["separation_date"])
+            if not hire: gaps.append("Hire date is unknown")
+            elif hire > brief.start_date: gaps.append("Employment starts after the project")
+            if separation and separation < brief.end_date: gaps.append("Employment ends before the project")
         required_level = REQUIRED_LEVEL[role.seniority]
         actual_level = SENIORITY.get(person["seniority"], 0)
         if required_level and actual_level < required_level: gaps.append(f"Requires {role.seniority} seniority")

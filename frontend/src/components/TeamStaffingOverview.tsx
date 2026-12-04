@@ -4,8 +4,9 @@ import AssignmentCandidates from "./AssignmentCandidates";
 import AssignmentLifecycle from "./AssignmentLifecycle";
 import "../features/manager/InvitationOverview.css";
 
-export default function TeamStaffingOverview({ projectId, version, onRole, onInvitations }: {
+export default function TeamStaffingOverview({ projectId, version, onRole, onInvitations, onAssignmentsChanged }: {
   projectId: number; version: number; onRole: (index: number) => void; onInvitations: (role: string) => void;
+  onAssignmentsChanged?: () => void;
 }) {
   const [progress, setProgress] = useState<StaffingProgress | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -54,6 +55,7 @@ export default function TeamStaffingOverview({ projectId, version, onRole, onInv
     </>}
     <AssignmentLifecycle projectId={projectId} refreshKey={refresh} onChanged={() => {
       setLoading(true); setError(""); setRefresh(value => value + 1);
+      onAssignmentsChanged?.();
     }} />
     <AssignmentCandidates projectId={projectId} onConfirmed={() => {
       setLoading(true); setError(""); setRefresh(value => value + 1);
