@@ -47,17 +47,20 @@ test("disposable HR user creates an intake record through the live workspace", a
       await page.getByRole("link", { name: "Personnel", exact: true }).click();
     }
     await page.getByRole("link", { name: "Create pre-employment record" }).click();
-    const prospectName = page.getByLabel("Prospect name");
+    const prospectName = page.getByLabel("Full name");
     assert.ok((await prospectName.boundingBox()).height >= 40);
     await prospectName.fill("Fictional browser intake");
-    await page.getByLabel("Intake reference").fill(`BROWSER-${Date.now()}`);
+    assert.equal(await page.getByRole("textbox", { name: "Intake reference" }).count(), 0);
     await page.getByLabel("Department").selectOption({ label: "Browser Department" });
     const creation = page.waitForResponse(response => response.url() === api + "/hr/personnel"
       && response.request().method() === "POST");
     await page.getByRole("button", { name: "Create record", exact: true }).click();
     const response = await creation;
     assert.equal(response.status(), 201);
-    assert.equal((await response.json()).has_account, false);
+    const created = await response.json();
+    assert.equal(created.has_account, false);
+    assert.match(created.intake_reference, /^HR-\d{4}-\d{6,}$/);
+    await page.getByText(created.intake_reference, { exact: true }).waitFor();
     await page.getByText("No account linked", { exact: true }).waitFor();
     await page.getByRole("link", { name: "Back to personnel directory" }).click();
     await page.getByLabel("Search personnel").fill("Fictional browser intake");

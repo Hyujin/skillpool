@@ -59,7 +59,13 @@ def test_role_scope(client, db_session, lifecycle, role, expected):
 
 
 def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
-    headers, deps, titles, pid, day = lifecycle
+    headers, deps, titles, _, day = lifecycle
+    created = client.post("/hr/personnel", headers=headers, json={
+        "department_id": deps[0], "prospect_name": "Generated lifecycle reference",
+    })
+    assert created.status_code == 201, created.text
+    pid = created.json()["id"]
+    reference = created.json()["intake_reference"]
     employee, _ = actor(db_session,"employee")
     db_session.execute(text("UPDATE hr_personnel SET employee_id=:employee,prospect_name=NULL WHERE id=:pid"),
                        {"employee": employee, "pid": pid})
@@ -87,6 +93,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     url=path(pid)
     response = client.post(url+"/commence", headers=headers, json=payload(day-timedelta(days=10),deps[0],titles[0],token(pid,headers,1)))
     assert response.status_code == 201, response.text
+    assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
     episode=response.json()["episode_id"]
     assert client.get(url,headers=headers).json()["status"]=="active"
     assert client.post(url+"/commence",headers=headers,json=payload(day,deps[0],titles[0],version=token(pid,headers,2))).status_code==409
@@ -102,6 +109,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
                 "category":"resignation","justification":"Fictional resignation recorded."}
     result=client.post(f"{url}/{episode}/separate",headers=headers,json=separation)
     assert result.status_code==201,result.text
+    assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
     summary=client.get(url,headers=headers).json()
     assert summary["status"]=="separation_scheduled" and summary["account_followup"] and summary["staffing_followup"]
     assert client.post(f"{url}/{episode}/separate",headers=headers,json={**separation,"version":token(pid,headers,4)}).status_code==409
@@ -115,6 +123,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
         assert client.post(url+"/rehire",headers=headers,json=payload(day,deps[1],titles[1],token(pid,headers,4))).status_code==409
         new=client.post(url+"/rehire",headers=headers,json=payload(day+timedelta(days=2),deps[1],titles[1],token(pid,headers,4)))
         assert new.status_code==201 and new.json()["episode_id"]!=episode
+        assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
     finally:
         hr_scope.today=original
     episodes=client.get(url+"/history?kind=episodes",headers=headers).json()["records"]

@@ -2,6 +2,12 @@
 
 # Stage 11 implementation and acceptance plan
 
+## Automatic intake references
+
+Apply migration 020 after 019 through the versioned SQL procedure before deploying the new intake form. Creation uses the existing `POST /hr/personnel` contract with `prospect_name` and `department_id`. Unit and job title remain optional. The response includes `intake_reference`. Older clients may supply a valid explicit reference outside the generated format. The API reserves that format uniformly so callers cannot use creation errors to probe for a reference in another department.
+
+PostgreSQL allocates a noncycling sequence value and uses the Asia/Manila calendar year to form references such as `HR-2026-000001`. A reservation table prevents generated values from colliding across departments, including with historical references in that format. Migration 020 registers existing values without rewriting personnel rows. Sequence gaps are expected after collisions and rollbacks. References stay fixed through onboarding, employment, separation and rehire. Creating a personnel record does not create a login.
+
 ## Mission 3 implementation status
 
 Mission 3 extends the existing HR employment episodes with classification, effective-dated placements, and append-only lifecycle events. A separate employment version preserves onboarding verification across employment changes. Apply migration 019 after 017 and 018 through the documented versioned `psql -X -v ON_ERROR_STOP=1` procedure, after separate target authorization and a verified backup. The migration is transactional and performs no legacy reconciliation. If it fails, PostgreSQL rolls back the migration transaction. If an application rollback is needed after a successful rollout, preserve the new history tables and disable the new workflow through the preceding application release.

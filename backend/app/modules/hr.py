@@ -1,11 +1,12 @@
 """Department-scoped HR intake and organizational reference data."""
 
 from datetime import date
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -46,10 +47,17 @@ class Input(BaseModel):
 
 class CreatePersonnel(Input):
     department_id: Positive
-    intake_reference: Reference
+    intake_reference: Reference | None = None
     prospect_name: ProspectName
     unit_id: Positive | None = None
     job_title_id: Positive | None = None
+
+    @field_validator("intake_reference")
+    @classmethod
+    def reserve_generated_namespace(cls, value):
+        if value and re.fullmatch(r"HR-[0-9]{4}-[0-9]{6,}", value):
+            raise ValueError("This reference format is reserved for SkillPool. Omit it to generate a reference.")
+        return value
 
 
 class UpdatePersonnel(Input):
@@ -212,12 +220,12 @@ def audit(db, actor, operation, fields, *, personnel=None, unit=None):
     """), dict(actor=actor, operation=operation, personnel=personnel, unit=unit, fields=fields))
 
 
-def write(db, sql, params, duplicate_constraint):
+def write(db, sql, params, *duplicate_constraints):
     try:
         with db.begin_nested():
             return mappings(db, sql, **params).one()
     except IntegrityError as error:
-        if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == duplicate_constraint:
+        if getattr(getattr(error.orig, "diag", None), "constraint_name", None) in duplicate_constraints:
             raise HTTPException(409, "This reference or name is already in use in the department.") from error
         raise
 
@@ -264,11 +272,15 @@ def create_personnel(payload: CreatePersonnel, db: Db, actor: Writer):
     ready(db)
     lock_scope(db, actor.id, payload.department_id, Permission.HR_PERSONNEL_WRITE)
     check_references(db, payload.department_id, payload.unit_id, payload.job_title_id)
+    if payload.intake_reference is None and not db.scalar(text(
+        "SELECT to_regclass('public.hr_intake_reference_reservations') IS NOT NULL"
+    )):
+        raise HTTPException(503, "Automatic intake references require migration 020. Contact your administrator.")
     values = payload.model_dump()
     row = write(db, """
         INSERT INTO hr_personnel(department_id,intake_reference,prospect_name,unit_id,job_title_id)
         VALUES (:department_id,:intake_reference,:prospect_name,:unit_id,:job_title_id) RETURNING id
-    """, values, "hr_personnel_department_id_intake_reference_key")
+    """, values, "hr_personnel_department_id_intake_reference_key", "hr_intake_reference_reservations_pkey")
     audit(db, actor.id, "personnel.create", list(values), personnel=row.id)
     saved = details(db, actor.id, row.id)
     db.commit()

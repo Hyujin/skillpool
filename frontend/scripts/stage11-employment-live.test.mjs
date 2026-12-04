@@ -29,10 +29,10 @@ test("HR commences, moves, separates and rehires the same fictional personnel re
     const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
     await login(page, "hr", "/hr");
     await page.getByRole("link", { name: "Create pre-employment record" }).click();
-    await page.getByLabel("Prospect name").fill("Fictional Employment Browser");
-    await page.getByLabel("Intake reference").fill(`M3-${Date.now()}`);
+    await page.getByLabel("Full name").fill("Fictional Employment Browser");
     await page.getByRole("combobox", { name: /^Department/ }).selectOption({ label: "Lifecycle Source" });
     await page.getByRole("button", { name: "Create record", exact: true }).click();
+    const reference = await page.getByText(/^HR-\d{4}-\d{6,}$/).textContent();
     await page.getByRole("link", { name: "Manage employment" }).click();
     const id = new URL(page.url()).searchParams.get("id");
     await page.getByText("Pre-employment", { exact: true }).waitFor();
@@ -88,6 +88,8 @@ test("HR commences, moves, separates and rehires the same fictional personnel re
     }
     await page.setViewportSize({ width: 390, height: 850 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.getByRole("link", { name: "Back to personnel record" }).click();
+    await page.getByText(reference, { exact: true }).waitFor();
 
     const manager = await browser.newPage();
     await login(manager, "manager", "/manager");

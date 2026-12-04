@@ -135,7 +135,7 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
         });
       }}>
         <h4>Correct prospect details</h4>
-        <label>Prospect name<input name="name" required maxLength={150} defaultValue={data.prospect_name ?? ""} /></label>
+        <label>Full name<input name="name" required maxLength={150} defaultValue={data.prospect_name ?? ""} /></label>
         <button disabled={action.busy}>Save identity correction</button>
       </form>
       <form className="hr-fields" onSubmit={verify}>

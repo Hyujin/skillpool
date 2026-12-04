@@ -65,7 +65,15 @@ def link(api, hid, admin, target, **kwargs):
 
 
 def test_provision_activate_and_preserve_employment(client, db_session):
-    hr, admin, path, pid = fixture(db_session)
+    hr, admin, _, manual_pid = fixture(db_session)
+    department = db_session.scalar(text("SELECT department_id FROM hr_personnel WHERE id=:id"), {"id": manual_pid})
+    created = client.post("/hr/personnel", headers=hr, json={
+        "department_id": department, "prospect_name": "Fictional Intake",
+    })
+    assert created.status_code == 201, created.text
+    pid = created.json()["id"]
+    reference = created.json()["intake_reference"]
+    path = f"/hr/personnel/{pid}/onboarding"
     assert submit(client, path, hr).status_code == 409
     email = "onboarding-activate@example.com"
     hid = pending(client, path, hr, email)
@@ -74,7 +82,9 @@ def test_provision_activate_and_preserve_employment(client, db_session):
     assert client.get(ADMIN, headers=hr).status_code == 403
     queue = client.get(ADMIN, headers=admin).json()["records"]
     assert hid in [row["id"] for row in queue] and "work_email" not in queue[-1]
-    assert client.get(f"{ADMIN}/{hid}", headers=admin).json()["match"] == "none"
+    handoff = client.get(f"{ADMIN}/{hid}", headers=admin).json()
+    assert handoff["match"] == "none"
+    assert handoff["intake_reference"] == reference
     action = f"{ADMIN}/{hid}/provision"
     response = client.post(action, headers=admin, json={"version": 1})
     assert response.status_code == 201, response.text
@@ -101,6 +111,7 @@ def test_provision_activate_and_preserve_employment(client, db_session):
     assert client.post("/auth/activate", json={"token": token, "password": secret}).status_code == 204
     assert client.post("/auth/activate", json={"token": token, "password": secret}).status_code == 400
     assert client.get(path, headers=hr).json()["account_status"] == "active"
+    assert client.get(f"/hr/personnel/{pid}", headers=hr).json()["intake_reference"] == reference
     employee = db_session.execute(text("""
         SELECT e.id,e.role FROM employees e JOIN hr_personnel p ON p.employee_id=e.id WHERE p.id=:id
     """), {"id": pid}).one()

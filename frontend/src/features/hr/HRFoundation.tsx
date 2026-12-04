@@ -191,7 +191,6 @@ function PersonnelForm({ organization, record, onSaved }: {
         ? await save<Details>(`/personnel/${record.id}`, "PATCH", { ...links, version: record.version })
         : await save<Details>("/personnel", "POST", {
           ...links, department_id: Number(department), prospect_name: String(fields.get("name")).trim(),
-          intake_reference: String(fields.get("reference")).trim(),
         });
       onSaved(result);
     } catch (failure) { setError(message(failure)); }
@@ -202,11 +201,8 @@ function PersonnelForm({ organization, record, onSaved }: {
     {!record && <>
       <h3>Prospect details</h3>
       <p className="hr-muted">Creating a personnel record does not create or activate a login.</p>
-      <p className="hr-muted">Prospect name, intake reference and department are required.</p>
-      <label>Prospect name<input name="name" required pattern=".*\S.*" maxLength={150} /></label>
-      <label>Intake reference<input name="reference" required pattern={"[A-Za-z0-9][A-Za-z0-9\\-]{2,39}"} maxLength={40}
-        aria-describedby="hr-reference-help" /></label>
-      <small id="hr-reference-help">Use 3–40 letters, digits or hyphens, starting with a letter or digit.</small>
+      <p className="hr-muted">Full name and department are required. SkillPool assigns an intake reference when you save.</p>
+      <label>Full name<input name="name" required pattern=".*\S.*" maxLength={150} /></label>
       <h3>Organization</h3>
       <label>Department<select required value={department} onChange={event => {
         setDepartment(event.target.value); setUnit(""); setUnitPages([0]);

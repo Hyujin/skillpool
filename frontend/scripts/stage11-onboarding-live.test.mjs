@@ -23,13 +23,13 @@ test("verified intake becomes an activated Employee account through administrato
     await page.waitForURL(ui + destination);
   }
 
-  async function createHandoff(page, reference) {
+  async function createHandoff(page) {
     await page.goto(ui + "/hr?section=new");
-    await page.getByLabel("Prospect name").fill(name);
-    await page.getByLabel("Intake reference").fill(reference);
+    await page.getByLabel("Full name").fill(name);
     await page.getByLabel("Department").selectOption({ label: "Browser Department" });
     await page.getByRole("button", { name: "Create record", exact: true }).click();
     await page.getByText("No account linked", { exact: true }).waitFor();
+    const reference = await page.getByText(/^HR-\d{4}-\d{6,}$/).textContent();
     const record = new URL(page.url());
     await page.getByRole("button", { name: "Onboarding", exact: true }).click();
     await page.getByLabel("Verified work email").fill(email);
@@ -38,13 +38,13 @@ test("verified intake becomes an activated Employee account through administrato
     await page.getByText("Verified", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Submit account handoff" }).click();
     await page.getByRole("button", { name: "Cancel handoff" }).waitFor();
-    return record;
+    return { record, reference };
   }
 
   try {
     const hr = await browser.newPage();
     await login(hr, "stage11-hr@example.com", "/hr");
-    const record = await createHandoff(hr, `HANDOFF-${stamp}`);
+    const { record, reference } = await createHandoff(hr);
     const admin = await browser.newPage();
     await login(admin, "stage11-admin@example.com", "/administration");
     await admin.getByRole("tab", { name: "Account handoffs" }).click();
@@ -58,6 +58,7 @@ test("verified intake becomes an activated Employee account through administrato
     assert.equal(await admin.getByLabel("Activation code", { exact: true }).count(), 0);
 
     await hr.reload();
+    await hr.getByText(reference, { exact: true }).waitFor();
     await hr.getByRole("button", { name: "Onboarding", exact: true }).click();
     await hr.getByText("Pending activation", { exact: true }).waitFor();
     assert.equal(await hr.getByLabel("Activation code").count(), 0);
@@ -82,7 +83,8 @@ test("verified intake becomes an activated Employee account through administrato
     await hr.reload();
     await hr.getByRole("button", { name: "Onboarding", exact: true }).click();
     await hr.getByText("Active account", { exact: true }).waitFor();
-    await createHandoff(hr, `CONFLICT-${stamp}`);
+    const second = await createHandoff(hr);
+    assert.notEqual(second.reference, reference);
     await admin.getByRole("tab", { name: "Account handoffs" }).click();
     await admin.getByRole("button", { name: new RegExp(`Review ${name}`) }).click();
     await admin.getByText("Account or identity conflict. Return for correction.").waitFor();

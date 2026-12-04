@@ -8,7 +8,7 @@ Mission 2 implements explicit name and work-email verification with a selected m
 
 ## Mission 1 implementation status
 
-Mission 1 implements scoped pre-employment intake with a prospect name and an operator-supplied intake reference. Names may repeat. The immutable reference is unique within the department and must refer to the same intake on retry. It is separate from the proposed employee number. Only unit and job title are editable after creation. Formal legal-name verification and corrections remain proposals.
+Scoped pre-employment intake requires a full name and a department. Names may repeat. SkillPool generates an immutable intake reference when the caller omits one. Existing references and the department-level uniqueness contract for explicit legacy inputs outside the generated format are preserved. The intake reference is separate from the proposed employee number and is never used for recruitment identifiers. Only unit and job title are editable in the intake detail form. Formal legal-name verification and corrections remain proposals.
 
 Stage 11 covers personnel records, onboarding, employment episodes, organizational assignment and employee corrections. Leave administration, payroll, compensation, employee relations, strategic analytics and SkillPull recruiting remain separate. The [HR roadmap](HR_WORKSPACE_ROADMAP.md) supplies the stage boundaries. See the [architecture](STAGE11_HR_ARCHITECTURE.md), [workflows](STAGE11_HR_WORKFLOWS.md), [security assessment](STAGE11_HR_SECURITY.md) and [implementation plan](STAGE11_HR_IMPLEMENTATION_PLAN.md).
 

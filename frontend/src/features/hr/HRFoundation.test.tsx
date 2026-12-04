@@ -57,34 +57,36 @@ it("renders directory records and shows errors from detail access", async () => 
   expect(await screen.findByRole("alert")).toHaveTextContent("Record not found.");
 });
 
-it("validates intake, surfaces a duplicate error, then opens the created record", async () => {
+it("validates intake and displays the server-generated reference after retry", async () => {
+  const created = { ...record, intake_reference: "HR-2026-000001" };
   fetchHr.mockImplementation(async (path, options) => {
     if (path === "/hr/organization") return json({ departments: [{ id: 2, name: "Operations" }], titles: [] });
     if (path.startsWith("/hr/organization/units")) return json({ records: [], next_cursor: null });
     if (options?.method === "POST") {
       expect(JSON.parse(String(options.body))).toEqual({
-        department_id: 2, prospect_name: "Fictional Person", intake_reference: "HR-001",
+        department_id: 2, prospect_name: "Fictional Person",
         unit_id: null, job_title_id: null,
       });
       return fetchHr.mock.calls.filter(([, opts]) => opts?.method === "POST").length === 1
-        ? json({ detail: "This reference is already in use." }, 409)
-        : json(record, 201);
+        ? json({ detail: "Automatic intake references require migration 020." }, 503)
+        : json(created, 201);
     }
-    return json(record);
+    return json(created);
   });
   const user = userEvent.setup();
   open("new");
   const create = await screen.findByRole("button", { name: "Create record" });
   await user.click(create);
   expect(fetchHr.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
-  await user.type(screen.getByLabelText("Prospect name"), record.display_name);
-  await user.type(screen.getByLabelText("Intake reference"), record.intake_reference);
+  await user.type(screen.getByLabelText("Full name"), record.display_name);
+  expect(screen.queryByRole("textbox", { name: "Intake reference" })).not.toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Department"), "2");
   await user.click(create);
-  expect(await screen.findByRole("alert")).toHaveTextContent(/already in use/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/requires? migration 020/);
   await user.click(create);
   expect(await screen.findByRole("heading", { name: record.display_name })).toBeInTheDocument();
   expect(screen.getByText("No account linked")).toBeInTheDocument();
+  expect(screen.getByText("HR-2026-000001", { exact: true })).toBeInTheDocument();
   expect(screen.getByText("Pre-employment record created.")).toHaveAttribute("role", "status");
 });
 
