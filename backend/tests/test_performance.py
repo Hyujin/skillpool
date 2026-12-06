@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal
+from importlib import import_module
 from json import dumps
 from pathlib import Path
 from threading import Barrier
@@ -16,9 +17,16 @@ from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
 from app.main import app
-from app.modules import performance
+from app.modules.performance import eligibility, fiscal as calendar_rules, workflow
 from app.modules.auth.router import get_db
 from app.shared.models import Base, Employee, EmployeeProject, Project
+
+
+def set_business_clock(monkeypatch, clock):
+    # Cover each runtime consumer of the Manila date, including HTTP administration.
+    routes = import_module("app.modules.performance.router")
+    for module in (routes, eligibility, workflow):
+        monkeypatch.setattr(module, "today_in_manila", clock)
 
 
 def headers(person):
@@ -32,7 +40,7 @@ def checked(response, status=200):
 
 @pytest.fixture
 def review_people(db_session, monkeypatch):
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 5))
+    set_business_clock(monkeypatch, lambda: date(2027, 1, 5))
     people = [Employee(email=f"stage10-{label}@example.com", full_name=label, role=role,
                        hashed_password="unused", is_active=True)
               for label, role in (("Employee", "employee"), ("Other", "employee"), ("Manager", "manager"),
@@ -118,7 +126,7 @@ def test_discard_retains_evidence_and_releases_exact_and_equivalent_periods(clie
     employee, other, manager, _, _, admin, _, _ = review_people
     legacy = evaluation(client, employee, "employee", year=2026, quarter=3)
     fiscal_terms = {"calendar": "fiscal", "year": 2026, "quarter": 3}
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 10))
+    set_business_clock(monkeypatch, lambda: date(2026, 12, 10))
     fiscal = evaluation(client, employee, "employee", **fiscal_terms)
     action(client, employee, fiscal, 1, "save", assessment={"criteria": {}, "comments": "Preserved draft evidence"})
     summaries = checked(client.get("/performance", headers=headers(employee)))
@@ -140,9 +148,13 @@ def test_discard_retains_evidence_and_releases_exact_and_equivalent_periods(clie
     """), {"id": fiscal}).all() == [("created", employee.id, None, "DRAFT"), ("discard", employee.id, "DRAFT", "DISCARDED")]
     with pytest.raises(DBAPIError, match="immutable"), db_session.begin_nested():
         db_session.execute(text("DELETE FROM ppr_evaluations WHERE id=:id"), {"id": fiscal})
+    # Existing options still suppress the discarded period even though direct creation succeeds.
+    options = checked(client.get("/performance/options", headers=headers(employee)))
+    assert all(period["key"] != "FY2026-Q3" or "employee" not in period["individual_tracks"]
+               for period in options["periods"])
     assert evaluation(client, employee, "employee", **fiscal_terms) != fiscal
     action(client, employee, legacy, 1, "discard")
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 9, 30))
+    set_business_clock(monkeypatch, lambda: date(2026, 9, 30))
     assert evaluation(client, employee, "employee", calendar="fiscal", year=2026, quarter=2) != legacy
 
 
@@ -159,10 +171,10 @@ def test_submitted_and_returned_drafts_cannot_be_discarded(client, review_people
 
 
 def test_periods_and_weight_normalization():
-    assert performance.period(2024, 1) == (date(2024, 1, 1), date(2024, 3, 31))
-    assert performance.period(2026, 2) == (date(2026, 4, 1), date(2026, 6, 30))
-    assert performance.period(2026, 4) == (date(2026, 1, 1), date(2026, 12, 31))
-    assert performance.score([{"key": "a", "weight": 40}, {"key": "b", "weight": 10}, {"key": "c", "weight": 50}],
+    assert calendar_rules.period(2024, 1) == (date(2024, 1, 1), date(2024, 3, 31))
+    assert calendar_rules.period(2026, 2) == (date(2026, 4, 1), date(2026, 6, 30))
+    assert calendar_rules.period(2026, 4) == (date(2026, 1, 1), date(2026, 12, 31))
+    assert workflow.score([{"key": "a", "weight": 40}, {"key": "b", "weight": 10}, {"key": "c", "weight": 50}],
                              {"a": 4, "b": 2, "c": None}) == Decimal("3.60")
 
 
@@ -445,10 +457,10 @@ def test_annual_exception_and_end_of_year_guard(client, db_session, review_peopl
     _, _, manager, line, area, admin, project, _ = review_people
     checked(client.put(f"/performance/administration/projects/{project.id}/reviewer", headers=headers(admin),
                        json={"reviewer_id": area.id}), 204)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 9, 30))
+    set_business_clock(monkeypatch, lambda: date(2026, 9, 30))
     checked(client.post("/performance", headers=headers(manager), json={
         "track": "manager", "year": 2026, "quarter": 4}), 422)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 31))
+    set_business_clock(monkeypatch, lambda: date(2026, 12, 31))
     item = evaluation(client, manager, "project", project_id=project.id, year=2026, quarter=4)
     draft = record(client, manager, item)
     assert draft["annual_wait_until"] == "2026-12-31"
@@ -517,7 +529,7 @@ def test_two_connections_cannot_finalize_the_same_evaluation_twice(disposable_re
         db.exec_driver_sql((Path(__file__).resolve().parents[1] / "migrations" /
                             "012_ppr_reviewer_authority.sql").read_text(encoding="utf-8"),
                            execution_options={"no_parameters": True})
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 5))
+    set_business_clock(monkeypatch, lambda: date(2027, 1, 5))
     with Session(engine, expire_on_commit=False) as db:
         author, assigned = [Employee(email=f"{name}@example.com", full_name=name, role="manager",
                                      hashed_password="unused", is_active=True) for name in ("author", "reviewer")]
@@ -624,7 +636,7 @@ def legacy_authority_draft(db, subject, assigned, quarter=3):
                 1,'{"comments":"Draft content to preserve"}')
         RETURNING id
     """), {"subject": subject.id, "reviewer": assigned.id, "period": f"2026-Q{quarter}"})
-    performance.audit(db, item, subject.id, "created", None, "DRAFT",
+    workflow.audit(db, item, subject.id, "created", None, "DRAFT",
                       {"authority": "project_manager", "reviewer_id": assigned.id})
     return item
 
@@ -722,7 +734,7 @@ def test_admin_personal_fiscal_review_and_separate_exception_authority(
         INSERT INTO employee_employment(employee_id,hire_date,reporting_manager_id)
         VALUES (:id,'2023-01-01',:reviewer)
     """), {"id": admin.id, "reviewer": manager.id})
-    monkeypatch.setattr(performance, "today_in_manila", lambda: start)
+    set_business_clock(monkeypatch, lambda: start)
     assert checked(client.get("/performance/options", headers=headers(admin)))["tracks"] == ["employee"]
     checked(client.get("/performance/administration/cycles", headers=headers(admin)))
     checked(client.get("/performance/administration/cycles", headers=headers(manager)), 403)
@@ -731,15 +743,15 @@ def test_admin_personal_fiscal_review_and_separate_exception_authority(
     assert draft["reviewer_id"] == manager.id
     assert draft["period_key"] == f"FY2026-Q{quarter}"
     checked(client.get(f"/performance/{item}", headers=headers(other)), 404)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: deadline)
+    set_business_clock(monkeypatch, lambda: deadline)
     action(client, admin, item, 1, "submit", assessment=assessment(draft))
     action(client, manager, item, 2, "begin_review", 409)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: discuss)
+    set_business_clock(monkeypatch, lambda: discuss)
     action(client, manager, item, 2, "begin_review")
     action(client, manager, item, 3, "discussion", discussion={"kind": "exception", "notes": "Written feedback agreed."})
     action(client, manager, item, 4, "review", review=reviewer_terms(draft))
     action(client, manager, item, 5, "finalize", 409, note="Not yet in final approval window.")
-    monkeypatch.setattr(performance, "today_in_manila", lambda: counter)
+    set_business_clock(monkeypatch, lambda: counter)
     action(client, manager, item, 5, "finalize", note="Reviewed the evidence and confirmed the final rating.")
     assert record(client, admin, item)["status"] == "FINALIZED_LOCKED"
 
@@ -747,7 +759,7 @@ def test_admin_personal_fiscal_review_and_separate_exception_authority(
 def test_fiscal_assignment_and_personal_reviews_are_separate_and_late_actions_are_audited(
         client, review_people, monkeypatch):
     employee, _, manager, _, _, admin, project, assignment = review_people
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 10, 1))
+    set_business_clock(monkeypatch, lambda: date(2026, 10, 1))
     options = checked(client.get("/performance/options", headers=headers(employee)))
     assert options["quarterly_assignments"] == [{"id": assignment.id, "name": project.name}]
     payload = {"year": 2026, "quarter": 3, "calendar": "fiscal"}
@@ -762,7 +774,7 @@ def test_fiscal_assignment_and_personal_reviews_are_separate_and_late_actions_ar
                        headers=headers(admin), json={"reviewer_id": admin.id}), 403)
     action(client, admin, personal, 1, "reassign", 403, reviewer_id=admin.id, note="Self-assignment attempt.")
 
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 2))
+    set_business_clock(monkeypatch, lambda: date(2027, 1, 2))
     draft = record(client, employee, personal)
     assert draft["status"] == "DRAFT" and draft["in_window_actions"] == []
     action(client, employee, personal, 1, "submit", 409, assessment=assessment(draft))
@@ -782,10 +794,10 @@ def test_fiscal_assignment_and_personal_reviews_are_separate_and_late_actions_ar
 def test_fiscal_calendar_covers_leap_days_and_has_no_phase_overlap():
     from datetime import timedelta
 
-    assert performance.fiscal_quarter(2023, 4) == (date(2024, 1, 1), date(2024, 3, 31))
-    assert performance.current_fiscal_quarter(date(2024, 3, 31)) == (2023, 4)
-    assert performance.current_fiscal_quarter(date(2024, 4, 1)) == (2024, 1)
-    phases = list(performance.fiscal_schedule(2023, 4).values())
+    assert calendar_rules.fiscal_quarter(2023, 4) == (date(2024, 1, 1), date(2024, 3, 31))
+    assert calendar_rules.current_fiscal_quarter(date(2024, 3, 31)) == (2023, 4)
+    assert calendar_rules.current_fiscal_quarter(date(2024, 4, 1)) == (2024, 1)
+    phases = list(calendar_rules.fiscal_schedule(2023, 4).values())
     assert all(a[1] + timedelta(days=1) == b[0] for a, b in zip(phases, phases[1:]))
     assert [(end - start).days + 1 for start, end in phases[1:]] == [14, 14, 2]
 
@@ -794,7 +806,7 @@ def test_fiscal_project_review_preserves_area_head_and_discussion_requirement(cl
     _, _, manager, _, area, admin, project, _ = review_people
     checked(client.put(f"/performance/administration/projects/{project.id}/reviewer",
                        headers=headers(admin), json={"reviewer_id": area.id}), 204)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 10, 1))
+    set_business_clock(monkeypatch, lambda: date(2026, 10, 1))
     options = checked(client.get("/performance/options", headers=headers(manager)))
     assert "employee" in options["tracks"]
     assert project.id in options["periods"][0]["project_ids"]
@@ -812,12 +824,12 @@ def test_fiscal_project_review_preserves_area_head_and_discussion_requirement(cl
     assert draft["reviewer_authority"] == "area_head"
     checked(client.get(f"/performance/{item}", headers=headers(admin)), 404)
     action(client, manager, item, 1, "submit", assessment=assessment(draft))
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 2))
+    set_business_clock(monkeypatch, lambda: date(2026, 12, 2))
     action(client, area, item, 2, "begin_review")
     action(client, area, item, 3, "discussion", discussion={
         "kind": "consultation", "completed": True, "notes": "Reviewed project delivery evidence."})
     action(client, area, item, 4, "review", review=reviewer_terms(draft))
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 16))
+    set_business_clock(monkeypatch, lambda: date(2026, 12, 16))
     action(client, area, item, 5, "finalize", note="Confirmed delivery and project outcomes.")
     assert record(client, manager, item)["status"] == "FINALIZED_LOCKED"
 
@@ -841,7 +853,7 @@ def test_late_fiscal_review_fast_tracks_without_skipping_safeguards(
             WHERE id=:id
         """), {"id": assignment.id})
     business_day = date(2026, 12, 10) if quarter == 3 else date(2027, 3, 20)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: business_day)
+    set_business_clock(monkeypatch, lambda: business_day)
     author, reviewer = (owner, area) if track == "project" else (employee, owner)
     source = {"project_id": project.id} if track == "project" else (
         {"assignment_id": assignment.id} if assignment_review else {})
@@ -890,11 +902,11 @@ def test_fiscal_last_day_allows_late_creation_but_rejects_new_drafts_after_closu
         client, review_people, monkeypatch):
     employee, other, reviewer, _, _, _, _, _ = review_people
     payload = {"calendar": "fiscal", "year": 2026, "quarter": 3}
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 12, 31))
+    set_business_clock(monkeypatch, lambda: date(2026, 12, 31))
     item = evaluation(client, employee, "employee", **payload)
     draft = record(client, employee, item)
     action(client, employee, item, 1, "submit", assessment=assessment(draft))
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 1, 1))
+    set_business_clock(monkeypatch, lambda: date(2027, 1, 1))
     checked(client.post("/performance", headers=headers(other), json={"track": "employee", **payload}), 409)
     action(client, reviewer, item, 2, "begin_review", 409)
     overdue = record(client, employee, item)
@@ -942,7 +954,7 @@ def test_equivalent_quarters_cannot_create_duplicate_reviews(client, db_session,
                            json={"reviewer_id": area.id}), 204)
     item = evaluation(client, actor, track, year=2026, quarter=3, **source)
     original = record(client, actor, item)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2026, 9, 10))
+    set_business_clock(monkeypatch, lambda: date(2026, 9, 10))
     fiscal = {"track": track, "year": 2026, "quarter": 2, "calendar": "fiscal", **source}
     checked(client.post("/performance", headers=headers(actor), json=fiscal), 409)
     assert not any(p["key"] in {"2026-Q3", "FY2026-Q2"} for p in
@@ -958,11 +970,11 @@ def test_equivalent_quarters_cannot_create_duplicate_reviews(client, db_session,
             WHERE project_id=:id
         """), {"id": project.id})
         db_session.flush()
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 9, 10))
+    set_business_clock(monkeypatch, lambda: date(2027, 9, 10))
     legacy = {"track": track, "year": 2027, "quarter": 3, **source}
     assert "active fiscal" in checked(client.post("/performance", headers=headers(actor), json=legacy), 409)["detail"]
     evaluation(client, actor, track, year=2027, quarter=2, calendar="fiscal", **source)
-    monkeypatch.setattr(performance, "today_in_manila", lambda: date(2027, 10, 1))
+    set_business_clock(monkeypatch, lambda: date(2027, 10, 1))
     assert "equivalent" in checked(client.post("/performance", headers=headers(actor), json=legacy), 409)["detail"]
 
 
@@ -1001,7 +1013,7 @@ def test_equivalent_period_creations_serialize_across_fiscal_close(disposable_re
             yield db
 
     business_date = ContextVar("business_date")
-    resolve = performance.resolve_context
+    resolve = workflow.resolve_context
 
     def resolve_on_either_side_of_close(db, actor, payload, **kwargs):
         token = business_date.set(date(2026, 9, 30) if payload.calendar == "fiscal" else date(2026, 10, 1))
@@ -1010,8 +1022,8 @@ def test_equivalent_period_creations_serialize_across_fiscal_close(disposable_re
         finally:
             business_date.reset(token)
 
-    monkeypatch.setattr(performance, "today_in_manila", business_date.get)
-    monkeypatch.setattr(performance, "resolve_context", resolve_on_either_side_of_close)
+    set_business_clock(monkeypatch, business_date.get)
+    monkeypatch.setattr(workflow, "resolve_context", resolve_on_either_side_of_close)
     monkeypatch.setitem(app.dependency_overrides, get_db, isolated)
     with TestClient(app) as api, ThreadPoolExecutor(max_workers=2) as pool:
         def create(calendar, quarter):
