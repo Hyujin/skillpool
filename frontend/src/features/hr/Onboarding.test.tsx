@@ -10,6 +10,8 @@ const root = "/hr/personnel/7/onboarding";
 const admin = "/administration/account-handoffs";
 const entry = { id: 9, state: "pending", version: 1, prospect_name: "Fictional Hire", department: "Operations",
   intake_reference: "ONBOARD-1", work_email: "fixture@example.com", verification_current: true };
+const pendingHandoff = { id: 9, state: "pending", version: 1, verification_id: 2 };
+const supersededWarning = "This handoff uses a superseded verification. Return or cancel it before resubmitting.";
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
@@ -32,7 +34,7 @@ it("requires verification before submission and updates pending status", async (
     }
     return response({ version: 1, prospect_name: entry.prospect_name, verified,
       verification: verified ? { id: 2, work_email: entry.work_email } : null,
-      handoff: pending ? entry : null, account_status: "no_account" });
+      handoff: pending ? pendingHandoff : null, account_status: "no_account" });
   });
   const user = userEvent.setup();
   render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
@@ -44,6 +46,70 @@ it("requires verification before submission and updates pending status", async (
   await user.click(screen.getByRole("button", { name: "Submit account handoff" }));
   expect(await screen.findByRole("button", { name: "Cancel handoff" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Activation code")).not.toBeInTheDocument();
+});
+
+it.each([
+  { scenario: "current pending handoff", verified: true, handoff: pendingHandoff, warning: false },
+  { scenario: "superseded pending handoff", verified: true,
+    handoff: { ...pendingHandoff, verification_id: 1 }, warning: true },
+  { scenario: "no verification", verified: false, handoff: null, warning: false },
+  { scenario: "no pending handoff", verified: true, handoff: null, warning: false },
+  { scenario: "returned handoff", verified: true,
+    handoff: { ...pendingHandoff, state: "returned", verification_id: 1 }, warning: false },
+  { scenario: "cancelled handoff", verified: true,
+    handoff: { ...pendingHandoff, state: "cancelled", verification_id: 1 }, warning: false },
+])("renders $scenario without mutating it", async ({ verified, handoff, warning }) => {
+  fetchApi.mockImplementation(async path => path === root + "/history"
+    ? response({ records: [], next_cursor: null })
+    : response({ version: 1, prospect_name: entry.prospect_name, verified,
+      verification: verified ? { id: 2, work_email: entry.work_email } : null,
+      handoff, account_status: "no_account" }));
+  render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
+  expect(await screen.findByText(verified ? "Verified" : "Verification required", { exact: true })).toBeInTheDocument();
+  if (warning) {
+    expect(screen.getByText(supersededWarning)).toHaveAttribute("role", "status");
+    expect(screen.getByText("Pending", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Cannot be approved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel handoff" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Resubmit handoff" })).not.toBeInTheDocument();
+  } else {
+    expect(screen.queryByText(supersededWarning)).not.toBeInTheDocument();
+    expect(screen.queryByText("Cannot be approved")).not.toBeInTheDocument();
+  }
+  expect(fetchApi.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+});
+
+it("removes the warning after explicit cancellation and resubmission with the current verification", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  let handoff = { ...pendingHandoff, verification_id: 1 };
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === root + "/history") return response({ records: [], next_cursor: null });
+    if (options?.method === "POST") {
+      if (path === root + "/handoffs/9/cancel") {
+        expect(JSON.parse(String(options.body))).toEqual({ version: 1 });
+        handoff = { ...handoff, state: "cancelled", version: 2 };
+        return response({ state: "cancelled" });
+      }
+      expect(path).toBe(root + "/handoffs");
+      expect(JSON.parse(String(options.body))).toEqual({ version: 1, verification_id: 2 });
+      handoff = { ...pendingHandoff, id: 10 };
+      return response({ id: 10 }, 201);
+    }
+    return response({ version: 1, prospect_name: entry.prospect_name, verified: true,
+      verification: { id: 2, work_email: entry.work_email }, handoff, account_status: "no_account" });
+  });
+  const user = userEvent.setup();
+  render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
+  expect(await screen.findByText(supersededWarning)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Cancel handoff" }));
+  await user.click(await screen.findByRole("button", { name: "Resubmit handoff" }));
+  expect(await screen.findByText("Awaiting decision")).toBeInTheDocument();
+  expect(screen.getByText("Verified", { exact: true })).toBeInTheDocument();
+  expect(screen.getByText("Pending", { exact: true })).toBeInTheDocument();
+  expect(screen.queryByText(supersededWarning)).not.toBeInTheDocument();
+  expect(fetchApi.mock.calls.filter(([, options]) => options?.method === "POST").map(([path]) => path)).toEqual([
+    root + "/handoffs/9/cancel", root + "/handoffs",
+  ]);
 });
 
 it("shows a scoped denial without exposing onboarding controls", async () => {

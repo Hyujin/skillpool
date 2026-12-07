@@ -97,7 +97,10 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
   const handoff = data.handoff;
   const state = handoff?.state;
   const linked = data.account_status !== "no_account";
-  const canSubmit = data.verified && data.version === version && (!state || state === "cancelled"
+  const identityVerified = data.verified && data.version === version;
+  const supersededHandoff = handoff?.state === "pending" && identityVerified && data.verification &&
+    handoff.verification_id !== data.verification.id;
+  const canSubmit = identityVerified && (!state || state === "cancelled"
     || (state === "returned" && handoff?.verification_id !== data.verification?.id));
   const refresh = () => { status.reload(); history.reload(); setOlder([]); setNext(undefined); };
 
@@ -116,14 +119,17 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
     <h3>Onboarding</h3>
     <ol className="hr-steps" aria-label="Onboarding progress">
       <li><strong>Personnel record</strong><span>Created</span></li>
-      <li><strong>Identity verification</strong><span>{data.verified && data.version === version ? "Verified" : "Verification required"}</span></li>
+      <li><strong>Identity verification</strong><span>{identityVerified ? "Verified" : "Verification required"}</span></li>
       <li><strong>Account handoff</strong><span>{state ? state[0].toUpperCase() + state.slice(1) : "Not submitted"}</span>
         {label(handoff?.reason) && <small>{label(handoff?.reason)}</small>}</li>
-      <li><strong>Administrator review</strong><span>{state === "pending" ? "Awaiting decision" :
+      <li><strong>Administrator review</strong><span>{supersededHandoff ? "Cannot be approved" : state === "pending" ? "Awaiting decision" :
         handoff?.state === "linked" ? "Approved" : "See handoff history"}</span></li>
       <li><strong>Account linkage</strong><span>{linked ? "Linked" : "No account linked"}</span></li>
       <li><strong>Account activation</strong><span>{linked ? accountLabels[data.account_status] : "No account to activate"}</span></li>
     </ol>
+    {supersededHandoff && <p role="status">
+      This handoff uses a superseded verification. Return or cancel it before resubmitting.
+    </p>}
     <p className="hr-muted"><strong>Employment status</strong> is separate from account activation. See Employment history above.</p>
     {!linked && <>
       <form className="hr-fields" onSubmit={event => {
