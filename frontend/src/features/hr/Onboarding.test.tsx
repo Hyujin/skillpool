@@ -119,6 +119,18 @@ it("shows a scoped denial without exposing onboarding controls", async () => {
   expect(screen.queryByRole("button", { name: "Record verification" })).not.toBeInTheDocument();
 });
 
+it("shows that a pending handoff cannot be approved after the identity version changes", async () => {
+  fetchApi.mockImplementation(async path => path === root + "/history"
+    ? response({ records: [], next_cursor: null })
+    : response({ version: 2, prospect_name: entry.prospect_name, verified: false,
+      verification: { id: 2, work_email: entry.work_email }, handoff: pendingHandoff, account_status: "no_account" }));
+  render(<PersonnelOnboarding id="7" version={2} onIdentityChanged={() => {}} />);
+  expect(await screen.findByText("Cannot be approved")).toBeInTheDocument();
+  expect(screen.getByText(/requires renewed identity verification/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Cancel handoff" })).toBeEnabled();
+  expect(fetchApi.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+});
+
 it("requires confirmation before provisioning and keeps the issued code in the admin view", async () => {
   const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   let processed = false;

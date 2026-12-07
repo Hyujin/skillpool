@@ -15,6 +15,7 @@ from app.core.authorization import Permission
 from app.core.security import SECRET_KEY
 from app.modules.auth.router import require_permission
 from app.modules.hr import scope as hr_scope
+from app.modules.hr import employee_numbers, official_identity
 from app.modules.employment_authority import (
     EmploymentAuthority, has_historical_corrections, offboarding_available, reconciliation_available,
 )
@@ -107,6 +108,7 @@ class Placement(BaseModel):
 
 
 class Summary(BaseModel):
+    employee_number: str | None = Field(default=None, exclude_if=lambda value: value is None)
     as_of: date
     version: str
     status: Literal["pre_employment", "scheduled", "active", "separation_scheduled", "separated"]
@@ -313,7 +315,8 @@ def employment(record_id: Positive, db: Db, actor: Read):
         GROUP BY n.received_on
     """, episode=episode.id, actor=actor.id, intake=person.intake_department_id
     ).one_or_none() if notices_available and episode and episode.ends_before else None
-    return Summary(as_of=current_date, version=etag(person.id, actor.id, version(db, person)),
+    number = employee_numbers.issued_number(db, person.id) if person.intake_reference is not None else None
+    return Summary(as_of=current_date, version=etag(person.id, actor.id, version(db, person)), employee_number=number,
                    status=status, episode=episode, placement=placement,
                    account_followup=bool(separation and person.employee_id), staffing_followup=staffing,
                    employment_authority=("hr" if authority.reconciled else "legacy") if authority else None,
@@ -478,11 +481,16 @@ def start(db, record_id, actor, payload, *, rehire=False):
     elif current:
         conflict("Employment already exists. Use rehire after separation.")
     lock_scope(db, actor.id, payload.department_id, Permission.HR_PERSONNEL_WRITE)
+    issue_number = not rehire and employee_numbers.available(db)
+    if not rehire and not issue_number and official_identity.available(db):
+        raise HTTPException(503, "Employee-number issuance requires migration 027. Contact your administrator.")
     episode = db.scalar(text("""
         INSERT INTO hr_employment_episodes(personnel_id,starts_on,classification)
         VALUES (:person,:start,:classification) RETURNING id
     """), {"person": person.id, "start": payload.effective_on, "classification": payload.classification})
     placement = add_placement(db, actor, episode, payload)
+    if issue_number:
+        employee_numbers.issue_number(db, person.id, episode, actor.id)
     return save(db, person, actor, episode, "rehired" if rehire else "commenced", payload.effective_on,
                 placement=placement)
 

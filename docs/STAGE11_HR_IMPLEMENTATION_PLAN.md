@@ -2,6 +2,14 @@
 
 # Stage 11 implementation and acceptance plan
 
+## New-hire official identity
+
+Migration 026 adds append-only legal-name revisions and verification decisions to existing HR personnel. It creates no personnel, identity, or verification rows. Intake may include `official_identity`. The scoped `/hr/personnel/{record_id}/official-identity` endpoint reads current facts and paginated revisions and accepts versioned corrections. Its `/verification` subroute records an outcome for the reviewed revision. Reads require current and intake department scope. Writes recheck both grants and forbid self-editing.
+
+Legal-name fields preserve the documented full representation and optional components. A material edit or a new official verification decision increments the personnel version. Any pending handoff using an older version becomes ineligible for approval. When official identity exists, HR records its current successful verification before verifying the work identity for onboarding. The Administrator handoff uses its existing projection, and completed links and account identity remain intact.
+
+Migration 027 reserves existing legacy numbers without modifying their rows. At first commencement the same transaction records the episode, placement, employee number, and audit event. HR numbers are `EMP-` plus a non-recycling sequence padded to at least six digits. A normalized primary key arbitrates legacy writes and HR allocations. Failed transactions roll back the assignment and may leave sequence gaps. Rehire preserves the original number, and prior commencements receive no backfill. Scoped personnel and employment detail responses expose only HR-issued numbers.
+
 ## Mission 4 employment authority
 
 The backend HR package (`backend/app/modules/hr/`) contains personnel, onboarding, employment (including authority confirmation), department scope, and reconciliation exceptions. The shared `employment_authority.py` module owns the employment queries and capability checks consumed by HR, Staffing, and Performance. Manager-owned handover endpoints and their response projection remain in the Manager package.

@@ -15,6 +15,30 @@ function json(value: unknown, status = 200) {
 }
 afterEach(() => { vi.restoreAllMocks(); fetchApi.mockReset(); });
 
+it("shows the employee number after commencement reloads the employment summary", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  let commenced = false;
+  fetchApi.mockImplementation(async (path, options) => {
+    if (options?.method === "POST") {
+      commenced = true;
+      return json({ episode_id: 1 }, 201);
+    }
+    if (path.includes("/history") || path.includes("/units")) return json({ records: [], next_cursor: null });
+    return json({ as_of: asOf, version: commenced ? "commenced" : "intake",
+      status: commenced ? "active" : "pre_employment", ...(commenced ? { employee_number: "EMP-000014" } : {}) });
+  });
+  const user = userEvent.setup();
+  render(<EmploymentLifecycle id="9" departments={departments} titles={titles} />);
+  await user.click(await screen.findByRole("button", { name: "Commence employment" }));
+  expect(screen.queryByText(/employee number/i)).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText("Effective date"), asOf);
+  await user.selectOptions(screen.getByLabelText("Employment department"), "1");
+  await user.selectOptions(screen.getByLabelText("Employment job title"), "2");
+  await user.selectOptions(screen.getByLabelText("Classification"), "REGULAR");
+  await user.click(screen.getAllByRole("button", { name: "Commence employment" }).at(-1)!);
+  expect(await screen.findByText("EMP-000014")).toBeInTheDocument();
+});
+
 it("labels the last employed day and the exclusive end of a placement", async () => {
   fetchApi.mockImplementation(async path => {
     if (path.includes("kind=episodes")) return json({

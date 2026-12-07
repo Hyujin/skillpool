@@ -7,6 +7,7 @@ import unicodedata
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, StringConstraints, field_validator
 from sqlalchemy import text
+from app.modules.hr import official_identity
 
 from app.core.authorization import Permission, enforce_permission
 from app.modules.auth.accounts import (
@@ -250,6 +251,12 @@ def correct_identity(record_id: Positive, payload: Identity, db: Db, actor: Veri
 def verify_identity(record_id: Positive, payload: Verify, db: Db, actor: Verifier):
     row = hr_record(db, actor, record_id, Permission.HR_ONBOARDING_VERIFY)
     expect_version(row, payload.version)
+    if official_identity.available(db):
+        revisions = official_identity.revisions(db, record_id)
+        if revisions:
+            evidence = official_identity.latest_evidence(db, record_id, revisions[0].id)
+            if evidence is None or evidence.outcome != "verified":
+                raise HTTPException(409, "Verify the current official legal identity first.")
     if payload.method == "approved_record" and not payload.evidence_reference:
         raise HTTPException(422, "An opaque evidence reference is required for this method.")
     if latest_verification(db, record_id):

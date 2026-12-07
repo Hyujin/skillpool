@@ -24,6 +24,72 @@ function open(section: string) {
 }
 beforeEach(() => { fetchHr.mockReset(); });
 
+it("shows the issued employee number on personnel detail without replacing the intake reference", async () => {
+  fetchHr.mockImplementation(async path => path === "/hr/organization"
+    ? json({ departments: [], titles: [] })
+    : json({ ...record, employee_number: "EMP-000014", placement_managed: true }));
+  open("record&id=4");
+  expect(await screen.findByText("EMP-000014")).toBeInTheDocument();
+  expect(screen.getByText("Employee number")).toBeInTheDocument();
+  expect(screen.getByText(record.intake_reference)).toBeInTheDocument();
+});
+
+it("submits an optional mononym at intake without changing the display name", async () => {
+  fetchHr.mockImplementation(async (path, options) => {
+    if (path === "/hr/organization") return json({ departments: [{ id: 2, name: "Operations" }], titles: [] });
+    if (options?.method === "POST") return json(record, 201);
+    if (path.includes("/units")) return json({ records: [], next_cursor: null });
+    return json(record);
+  });
+  const user = userEvent.setup();
+  open("new");
+  await user.type(await screen.findByLabelText("Full name", { exact: true }), "Work Name");
+  await user.selectOptions(screen.getByLabelText("Department"), "2");
+  await user.click(screen.getByText("Add official legal identity"));
+  await user.type(screen.getByLabelText("Full legal name"), "李");
+  await user.click(screen.getByRole("button", { name: "Create record" }));
+  await screen.findByText("Pre-employment record created.");
+  const request = fetchHr.mock.calls.find(([, options]) => options?.method === "POST");
+  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+    prospect_name: "Work Name",
+    official_identity: { full_legal_name: "李", given_name: null, family_name: null },
+  });
+});
+
+it("reloads official identity after a conflict and submits no automatic retry", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  let updated = false;
+  fetchHr.mockImplementation(async (path, options) => {
+    if (path === "/hr/organization") return json({ departments: [], titles: [] });
+    if (path.includes("/units")) return json({ records: [], next_cursor: null });
+    if (path.endsWith("/official-identity")) {
+      if (options?.method === "PUT") {
+        expect(JSON.parse(String(options.body)).version).toBe(1);
+        updated = true;
+        return json({ detail: "Record changed. Reload and try again." }, 409);
+      }
+      const current = { id: updated ? 3 : 2, full_legal_name: updated ? "New verified facts" : "Original name",
+        recorded_by: 1, recorded_at: "2026-12-08T00:00:00Z" };
+      return json({ version: updated ? 2 : 1, current, revisions: [current], evidence: null, next_cursor: null });
+    }
+    return json(record);
+  });
+  try {
+    const user = userEvent.setup();
+    open("record&id=4");
+    await user.click(await screen.findByRole("button", { name: "Official identity" }));
+    const fullName = await screen.findByLabelText("Full legal name");
+    await user.clear(fullName);
+    await user.type(fullName, "My change");
+    await user.click(screen.getByRole("button", { name: "Save official identity" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Record changed");
+    expect(await screen.findByDisplayValue("New verified facts")).toBeInTheDocument();
+    expect(fetchHr.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it("shows active employment and missing account linkage independently", async () => {
   fetchHr.mockImplementation(async path => path === "/hr/organization"
     ? json({ departments: [], titles: [] })

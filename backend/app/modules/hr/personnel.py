@@ -2,7 +2,7 @@
 
 from datetime import date
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.routing import APIRoute
@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 from app.core.authorization import Permission, enforce_permission
 from app.modules.auth.router import INACTIVE_ACCOUNT, get_db, require_permission
 from app.modules.hr import scope as hr_scope
+from app.modules.hr import employee_numbers
+from app.modules.hr import official_identity as identity
 from app.modules.employment_authority import has_historical_corrections
 from app.modules.hr.scope import SCOPED
 from app.shared.models import Employee
@@ -35,6 +37,7 @@ router = APIRouter(prefix="/hr", tags=["HR foundation"], route_class=PrivateRout
 Db = Annotated[Session, Depends(get_db)]
 Reader = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_READ))]
 Writer = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_WRITE))]
+IdentityReviewer = Annotated[Employee, Depends(require_permission(Permission.HR_ONBOARDING_VERIFY))]
 OrgWriter = Annotated[Employee, Depends(require_permission(Permission.HR_ORGANIZATION_WRITE))]
 Positive = Annotated[int, Field(gt=0, le=2147483647)]
 Name = Annotated[str, StringConstraints(min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$")]
@@ -52,6 +55,7 @@ class CreatePersonnel(Input):
     prospect_name: ProspectName
     unit_id: Positive | None = None
     job_title_id: Positive | None = None
+    official_identity: identity.LegalIdentity | None = None
 
     @field_validator("intake_reference")
     @classmethod
@@ -65,6 +69,18 @@ class UpdatePersonnel(Input):
     version: Positive
     unit_id: Positive | None
     job_title_id: Positive | None
+
+
+class UpdateOfficialIdentity(Input):
+    version: Positive
+    identity: identity.LegalIdentity
+
+
+class ReviewOfficialIdentity(Input):
+    version: Positive
+    revision_id: Annotated[int, Field(gt=0)]
+    method: Literal["in_person", "approved_record"]
+    outcome: Literal["verified", "rejected"]
 
 
 class CreateUnit(Input):
@@ -117,6 +133,7 @@ class Episode(BaseModel):
 
 class Details(Personnel):
     employment_episodes: list[Episode]
+    employee_number: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Directory(BaseModel):
@@ -240,7 +257,8 @@ def details(db, actor, record_id):
           AND ({archival})
         ORDER BY starts_on DESC, id DESC
     """, id=record_id, actor=actor, intake=row.intake_department_id).all()
-    return Details(**row, employment_episodes=episodes)
+    number = employee_numbers.issued_number(db, record_id) if row.intake_reference is not None else None
+    return Details(**row, employment_episodes=episodes, employee_number=number)
 
 
 @router.get("/personnel", response_model=Directory)
@@ -279,15 +297,94 @@ def create_personnel(payload: CreatePersonnel, db: Db, actor: Writer):
         "SELECT to_regclass('public.hr_intake_reference_reservations') IS NOT NULL"
     )):
         raise HTTPException(503, "Automatic intake references require migration 020. Contact your administrator.")
-    values = payload.model_dump()
+    if payload.official_identity is not None:
+        identity.require_schema(db)
+    values = payload.model_dump(exclude={"official_identity"})
     row = write(db, """
         INSERT INTO hr_personnel(department_id,intake_reference,prospect_name,unit_id,job_title_id)
         VALUES (:department_id,:intake_reference,:prospect_name,:unit_id,:job_title_id) RETURNING id
     """, values, "hr_personnel_department_id_intake_reference_key", "hr_intake_reference_reservations_pkey")
     audit(db, actor.id, "personnel.create", list(values), personnel=row.id)
+    if payload.official_identity is not None:
+        identity.save_revision(db, row.id, actor.id, payload.official_identity)
     saved = details(db, actor.id, row.id)
     db.commit()
     return saved
+
+
+def identity_record(db, actor, record_id, *, permission=None, version=None):
+    ready(db)
+    if permission is not None:
+        lock_actor(db, actor.id, permission)
+    person = personnel_scope(db, actor.id, record_id, lock=permission is not None)
+    if person.intake_reference is None:
+        raise HTTPException(404, "Record not found.")
+    if permission is not None:
+        lock_scope(db, actor.id, person.department_id, permission)
+        lock_scope(db, actor.id, person.intake_department_id, permission)
+        if person.employee_id == actor.id:
+            raise HTTPException(403, "You cannot change your own official identity.")
+        if person.version != version:
+            raise HTTPException(409, "Record changed. Reload and try again.")
+    elif not db.scalar(text("""
+        SELECT 1 FROM hr_scope_grants WHERE actor_id=:actor AND department_id=:department FOR SHARE
+    """), dict(actor=actor.id, department=person.intake_department_id)):
+        raise HTTPException(404, "Record not found.")
+    identity.require_schema(db)
+    return person
+
+
+def identity_page(db, person, *, before=None, limit=20):
+    records = identity.revisions(db, person.id, before=before, limit=limit + 1)
+    latest = identity.revisions(db, person.id) if before is not None else records
+    current = latest[0] if latest else None
+    evidence = identity.latest_evidence(db, person.id, current.id) if current is not None else None
+    return identity.OfficialIdentityPage(
+        version=person.version, current=dict(current) if current else None,
+        evidence=dict(evidence) if evidence else None, revisions=[dict(row) for row in records[:limit]],
+        next_cursor=records[limit - 1].id if len(records) > limit else None,
+    )
+
+
+@router.get("/personnel/{record_id}/official-identity", response_model=identity.OfficialIdentityPage)
+def read_official_identity(record_id: Positive, db: Db, actor: Reader,
+                           before: Annotated[int, Query(gt=0)] | None = None,
+                           limit: Annotated[int, Query(ge=1, le=50)] = 20):
+    return identity_page(db, identity_record(db, actor, record_id), before=before, limit=limit)
+
+
+@router.put("/personnel/{record_id}/official-identity", response_model=identity.OfficialIdentityPage)
+def update_official_identity(record_id: Positive, payload: UpdateOfficialIdentity, db: Db, actor: Writer):
+    person = identity_record(db, actor, record_id, permission=Permission.HR_PERSONNEL_WRITE, version=payload.version)
+    current = identity.revisions(db, person.id)
+    previous = current[0] if current else None
+    values = payload.identity.model_dump()
+    if previous is None or any(previous[field] != value for field, value in values.items()):
+        identity.save_revision(db, person.id, actor.id, payload.identity, previous.id if previous else None)
+        identity.invalidate_handoff_evidence(db, person.id, actor.id)
+        audit(db, actor.id, "personnel.update", ["official_identity"], personnel=person.id)
+        person = personnel_scope(db, actor.id, record_id)
+    page = identity_page(db, person)
+    db.commit()
+    return page
+
+
+@router.post("/personnel/{record_id}/official-identity/verification", response_model=identity.OfficialIdentityPage)
+def verify_official_identity(record_id: Positive, payload: ReviewOfficialIdentity, db: Db, actor: IdentityReviewer):
+    person = identity_record(db, actor, record_id, permission=Permission.HR_ONBOARDING_VERIFY, version=payload.version)
+    current = identity.revisions(db, person.id)
+    if not current or current[0].id != payload.revision_id:
+        raise HTTPException(409, "Identity revision changed. Reload and review it again.")
+    db.execute(text("""
+        INSERT INTO hr_official_identity_evidence(personnel_id, revision_id, method, outcome, reviewed_by)
+        VALUES (:person, :revision_id, :method, :outcome, :actor)
+    """), dict(person=person.id, actor=actor.id, **payload.model_dump(exclude={"version"})))
+    identity.invalidate_handoff_evidence(db, person.id, actor.id)
+    person = personnel_scope(db, actor.id, record_id)
+    audit(db, actor.id, "personnel.update", ["official_identity_verification"], personnel=person.id)
+    page = identity_page(db, person)
+    db.commit()
+    return page
 
 
 @router.patch("/personnel/{record_id}", response_model=Details)

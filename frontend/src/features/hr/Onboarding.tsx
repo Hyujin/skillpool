@@ -98,6 +98,7 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
   const state = handoff?.state;
   const linked = data.account_status !== "no_account";
   const identityVerified = data.verified && data.version === version;
+  const pendingNeedsVerification = state === "pending" && !identityVerified;
   const supersededHandoff = handoff?.state === "pending" && identityVerified && data.verification &&
     handoff.verification_id !== data.verification.id;
   const canSubmit = identityVerified && (!state || state === "cancelled"
@@ -122,13 +123,16 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
       <li><strong>Identity verification</strong><span>{identityVerified ? "Verified" : "Verification required"}</span></li>
       <li><strong>Account handoff</strong><span>{state ? state[0].toUpperCase() + state.slice(1) : "Not submitted"}</span>
         {label(handoff?.reason) && <small>{label(handoff?.reason)}</small>}</li>
-      <li><strong>Administrator review</strong><span>{supersededHandoff ? "Cannot be approved" : state === "pending" ? "Awaiting decision" :
+      <li><strong>Administrator review</strong><span>{supersededHandoff || pendingNeedsVerification ? "Cannot be approved" : state === "pending" ? "Awaiting decision" :
         handoff?.state === "linked" ? "Approved" : "See handoff history"}</span></li>
       <li><strong>Account linkage</strong><span>{linked ? "Linked" : "No account linked"}</span></li>
       <li><strong>Account activation</strong><span>{linked ? accountLabels[data.account_status] : "No account to activate"}</span></li>
     </ol>
     {supersededHandoff && <p role="status">
       This handoff uses a superseded verification. Return or cancel it before resubmitting.
+    </p>}
+    {pendingNeedsVerification && <p role="status">
+      This pending handoff requires renewed identity verification. Return or cancel it before resubmitting.
     </p>}
     <p className="hr-muted"><strong>Employment status</strong> is separate from account activation. See Employment history above.</p>
     {!linked && <>

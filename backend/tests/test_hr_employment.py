@@ -65,6 +65,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     })
     assert created.status_code == 201, created.text
     pid = created.json()["id"]
+    assert "employee_number" not in created.json()
     reference = created.json()["intake_reference"]
     employee, _ = actor(db_session,"employee")
     db_session.execute(text("UPDATE hr_personnel SET employee_id=:employee,prospect_name=NULL WHERE id=:pid"),
@@ -93,9 +94,13 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     url=path(pid)
     response = client.post(url+"/commence", headers=headers, json=payload(day-timedelta(days=10),deps[0],titles[0],token(pid,headers,1)))
     assert response.status_code == 201, response.text
-    assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
+    personnel = client.get(f"/hr/personnel/{pid}", headers=headers).json()
+    assert personnel["intake_reference"] == reference
+    number = personnel["employee_number"]
+    assert number.startswith("EMP-") and len(number.removeprefix("EMP-")) >= 6
     episode=response.json()["episode_id"]
     assert client.get(url,headers=headers).json()["status"]=="active"
+    assert client.get(url,headers=headers).json()["employee_number"] == number
     assert client.post(url+"/commence",headers=headers,json=payload(day,deps[0],titles[0],version=token(pid,headers,2))).status_code==409
     assert client.post(url+"/rehire",headers=headers,json=payload(day,deps[0],titles[0],version=token(pid,headers,2))).status_code==409
     move=payload(day,deps[2],titles[1],version=token(pid,headers,2))
@@ -105,6 +110,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     changed=client.post(f"{url}/{episode}/move",headers=headers,json={**move,"department_id":deps[1]})
     assert changed.status_code==201,changed.text
     assert client.get(url,headers=headers).json()["placement"]["department_id"]==deps[1]
+    assert client.get(url,headers=headers).json()["employee_number"] == number
     separation={"version":token(pid,headers,3),"effective_on":(day+timedelta(days=2)).isoformat(),
                 "category":"resignation","justification":"Fictional resignation recorded."}
     result=client.post(f"{url}/{episode}/separate",headers=headers,json=separation)
@@ -112,6 +118,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
     assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
     summary=client.get(url,headers=headers).json()
     assert summary["status"]=="separation_scheduled" and summary["account_followup"] and summary["staffing_followup"]
+    assert summary["employee_number"] == number
     assert client.post(f"{url}/{episode}/separate",headers=headers,json={**separation,"version":token(pid,headers,4)}).status_code==409
     assert client.post(url+"/rehire",headers=headers,json=payload(day+timedelta(days=2),deps[1],titles[1],token(pid,headers,4))).status_code==409
     # Advance the application clock without rewriting historical rows.
@@ -124,6 +131,7 @@ def test_full_lifecycle_and_unchanged_account(client, db_session, lifecycle):
         new=client.post(url+"/rehire",headers=headers,json=payload(day+timedelta(days=2),deps[1],titles[1],token(pid,headers,4)))
         assert new.status_code==201 and new.json()["episode_id"]!=episode
         assert client.get(f"/hr/personnel/{pid}",headers=headers).json()["intake_reference"] == reference
+        assert client.get(url,headers=headers).json()["employee_number"] == number
     finally:
         hr_scope.today=original
     episodes=client.get(url+"/history?kind=episodes",headers=headers).json()["records"]

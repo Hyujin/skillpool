@@ -5,6 +5,8 @@ import { authFetch } from "../../api/authFetch";
 import { PersonnelOnboarding } from "./Onboarding";
 import EmploymentLifecycle from "./EmploymentLifecycle";
 import ReconciliationExceptions from "./ReconciliationExceptions";
+import OfficialIdentity, { OfficialNameFields } from "./OfficialIdentity";
+import { readLegalIdentity } from "./officialName";
 import { employmentStatuses, exceptionLabels, focusHeading, lastEmployedDay, type ExceptionKind } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
@@ -16,7 +18,10 @@ type Personnel = {
   unit_name: string | null; job_title_id: number | null; job_title: string | null; version: number | null;
   employment_status?: keyof typeof employmentStatuses; placement_managed?: boolean;
 };
-type Details = Personnel & { employment_episodes: { starts_on: string; ends_before: string | null }[] };
+type Details = Personnel & {
+  employment_episodes: { starts_on: string; ends_before: string | null }[];
+  employee_number?: string;
+};
 type Page<T> = { records: T[]; next_cursor: number | null };
 type DirectoryState = { query: string; department: string; status: string; cursors: number[] };
 const initialDirectory: DirectoryState = { query: "", department: "", status: "", cursors: [0] };
@@ -209,6 +214,11 @@ function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
     event.preventDefault();
     if (busy) return;
     const fields = new FormData(event.currentTarget);
+    const officialIdentity = record ? null : readLegalIdentity(fields);
+    if (officialIdentity && !officialIdentity.full_legal_name) {
+      setError("Enter the full legal name before saving official identity.");
+      return;
+    }
     const links = { unit_id: Number(unit) || null, job_title_id: Number(title) || null };
     setError("");
     setBusy(true);
@@ -217,6 +227,7 @@ function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
         ? await save<Details>(`/personnel/${record.id}`, "PATCH", { ...links, version: record.version })
         : await save<Details>("/personnel", "POST", {
           ...links, department_id: Number(department), prospect_name: String(fields.get("name")).trim(),
+          ...(officialIdentity ? { official_identity: officialIdentity } : {}),
         });
       onSaved(result);
     } catch (failure) {
@@ -235,6 +246,7 @@ function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
       <p className="hr-muted">Creating a personnel record does not create or activate a login.</p>
       <p className="hr-muted">Full name and department are required. SkillPool assigns an intake reference when you save.</p>
       <label>Full name<input name="name" required pattern=".*\S.*" maxLength={150} /></label>
+      <details><summary>Add official legal identity</summary><OfficialNameFields /></details>
       <h3>Organization</h3>
       <label>Department<select required value={department} onChange={event => {
         setDepartment(event.target.value); setUnit(""); setUnitPages([0]);
@@ -269,6 +281,7 @@ function RecordView({ id, organization, notice, onSaved, employment, context }: 
   const { state } = useLocation();
   const { data, error, reload, status } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showOfficialIdentity, setShowOfficialIdentity] = useState(false);
   const [scopeLost, setScopeLost] = useState(false);
   const [conflict, setConflict] = useState("");
   const onScopeLost = useCallback(() => setScopeLost(true), []);
@@ -292,6 +305,7 @@ function RecordView({ id, organization, notice, onSaved, employment, context }: 
     {conflict && <p role="alert">{conflict}</p>}
     {notice && <p role="status">{notice}</p>}
     <dl className="hr-panel hr-summary">{data.intake_reference && <><dt>Intake reference</dt><dd>{data.intake_reference}</dd></>}
+      {data.employee_number && <><dt>Employee number</dt><dd>{data.employee_number}</dd></>}
       <dt>Department</dt><dd>{data.department_name}</dd>
       {data.employment_status && <><dt>Employment</dt><dd>{employmentStatuses[data.employment_status]}</dd></>}
       <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No account linked"}</dd></dl>
@@ -314,6 +328,11 @@ function RecordView({ id, organization, notice, onSaved, employment, context }: 
       : <p>No employment episodes to display.</p>}
     <Link to={`/hr?section=employment&id=${data.id}`} state={state}>Manage employment</Link>
     {data.intake_reference && data.version !== null && <>
+      <button type="button" aria-expanded={showOfficialIdentity} aria-controls="personnel-official-identity"
+        onClick={() => setShowOfficialIdentity(value => !value)}>Official identity</button>
+      <div id="personnel-official-identity">
+        {showOfficialIdentity && <OfficialIdentity id={id} onChanged={reload} />}
+      </div>
       <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
         onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
       <div id="personnel-onboarding">

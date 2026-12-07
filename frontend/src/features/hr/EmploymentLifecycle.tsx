@@ -10,6 +10,7 @@ type Placement = {
   job_title_id: number; job_title: string; effective_on: string; ends_before: string | null;
 };
 type Summary = {
+  employee_number?: string;
   as_of: string; status: keyof typeof employmentStatuses; version: string; episode: Episode | null; placement: Placement | null;
   account_followup: boolean; staffing_followup: boolean;
   employment_authority?: "legacy" | "hr" | null; can_reconcile?: boolean;
@@ -464,6 +465,7 @@ export default function EmploymentLifecycle({ id, departments, titles, context, 
       {result?.error && status !== 404 && <button type="button" onClick={() => refresh()}>Retry employment</button>}
       {!summary ? <p role={result?.error ? "alert" : "status"}>{result?.error || "Loading employment…"}</p> : <>
         <p><strong>{employmentStatuses[summary.status]}</strong> · As of {summary.as_of}</p>
+        {summary.employee_number && <p>Employee number: <strong>{summary.employee_number}</strong></p>}
         {summary.employment_authority && <p>Employment source: {
           summary.employment_authority === "hr" ? "Verified HR employment" : "Legacy employment record"
         }</p>}
