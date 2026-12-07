@@ -91,6 +91,7 @@ and the intended database connection:
 | 025 | `backend/migrations/025_hr_reconciliation_exception_reviews.sql` | Adds immutable review acknowledgements for scoped reconciliation exceptions. Apply after 021–024. |
 | 026 | `backend/migrations/026_hr_official_identity.sql` | Adds append-only official legal-name revisions and verification evidence for HR personnel. Requires 017–018. Creates no identity records for existing personnel or accounts. |
 | 027 | `backend/migrations/027_hr_employee_numbers.sql` | Reserves existing legacy employee numbers case-insensitively and enables immutable HR numbers at first commencement. Apply after 026. Stops if existing legacy values collide case-insensitively. |
+| 028 | `backend/migrations/028_hr_identity_corrections.sql` | Adds version-bound employee legal-name requests and immutable decision history. Apply after 027. Existing personnel and account records are preserved. |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import WorkspaceShell from "../components/WorkspaceShell";
+import { EmployeeOfficialRecord } from "../features/hr/IdentityCorrections";
 import { workspaceForRole } from "../appIdentity";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Employee } from "../App";
@@ -15,6 +16,7 @@ import "./Dashboard.css";
 const sections = [
   { id: "overview", label: "Overview" },
   { id: "profile", label: "My Profile" },
+  { id: "official-record", label: "Official HR Record" },
   { id: "qualifications", label: "Skills & Certifications" },
   { id: "experience", label: "Project Experience" },
   { id: "inbox", label: "Project Invitations / Inbox" },
@@ -42,6 +44,7 @@ export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
         { label: "Employee", items: [
           { label: "Overview", icon: "home", to: sectionPath("overview"), active: overview },
           { label: "My Profile", icon: "person", to: sectionPath("profile"), active: section === "profile" },
+          { label: "Official HR Record", icon: "review", to: sectionPath("official-record"), active: section === "official-record" },
           { label: "Skills & Certifications", icon: "review", to: sectionPath("qualifications"), active: section === "qualifications" },
           { label: "Project Experience", icon: "work", to: sectionPath("experience"), active: section === "experience" },
           { label: "Project Invitations / Inbox", icon: "inbox", to: sectionPath("inbox"), active: section === "inbox" },
@@ -63,7 +66,8 @@ export default function Dashboard({ employee, onLogout, onProfileNameSaved }: {
         <div className={`employee-workspace employee-workspace--${section}`}>
           {/* Keep the existing controllers mounted so section changes preserve loaded data and drafts. */}
           {section === "performance" && <PerformanceWorkspace />}
-          <div className="employee-sidebar" hidden={section === "qualifications" || section === "experience" || section === "performance"}>
+          {section === "official-record" && <EmployeeOfficialRecord />}
+          <div className="employee-sidebar" hidden={section === "qualifications" || section === "experience" || section === "performance" || section === "official-record"}>
             <div hidden={!overview && section !== "profile"}>
               <EmployeeProfile employee={employee} managementPath={overview ? sectionPath("profile") : undefined} />
             </div>

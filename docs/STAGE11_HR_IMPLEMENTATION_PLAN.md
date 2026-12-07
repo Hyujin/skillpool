@@ -2,6 +2,10 @@
 
 # Stage 11 implementation and acceptance plan
 
+## Official record self-view and employee correction requests
+
+Migration 028 adds requests linked to the authenticated employee, HR personnel record, and reviewed legal-name revision. The Employee workspace shows only the approved self-view fields from the linked HR record. A legacy account receives an empty state. HR can review within current and intake department scope using existing personnel grants. One request may be pending per person. Approval requires the same legal-name revision, rejects the subject as reviewer, and commits the legal-name revision, verification invalidation and decision together. A stale request can be rejected and replaced. Account identity, employee numbers and employment authority are independent of this workflow.
+
 ## New-hire official identity
 
 Migration 026 adds append-only legal-name revisions and verification decisions to existing HR personnel. It creates no personnel, identity, or verification rows. Intake may include `official_identity`. The scoped `/hr/personnel/{record_id}/official-identity` endpoint reads current facts and paginated revisions and accepts versioned corrections. Its `/verification` subroute records an outcome for the reviewed revision. Reads require current and intake department scope. Writes recheck both grants and forbid self-editing.

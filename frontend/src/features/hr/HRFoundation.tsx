@@ -5,6 +5,7 @@ import { authFetch } from "../../api/authFetch";
 import { PersonnelOnboarding } from "./Onboarding";
 import EmploymentLifecycle from "./EmploymentLifecycle";
 import ReconciliationExceptions from "./ReconciliationExceptions";
+import { HRCorrectionQueue } from "./IdentityCorrections";
 import OfficialIdentity, { OfficialNameFields } from "./OfficialIdentity";
 import { readLegalIdentity } from "./officialName";
 import { employmentStatuses, exceptionLabels, focusHeading, lastEmployedDay, type ExceptionKind } from "./employmentPresentation";
@@ -417,6 +418,7 @@ export default function HRFoundation({ section }: { section: string }) {
   const { data, error, reload } = organization;
   if (section === "personnel") return <Directory />;
   if (section === "exceptions") return <ReconciliationExceptions />;
+  if (section === "identity-corrections") return <HRCorrectionQueue />;
   if (!organizable) return <Overview />;
   if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}-${context}`} id={id} organization={organization} context={context}
     employment={section === "employment"}

@@ -356,17 +356,21 @@ def read_official_identity(record_id: Positive, db: Db, actor: Reader,
 @router.put("/personnel/{record_id}/official-identity", response_model=identity.OfficialIdentityPage)
 def update_official_identity(record_id: Positive, payload: UpdateOfficialIdentity, db: Db, actor: Writer):
     person = identity_record(db, actor, record_id, permission=Permission.HR_PERSONNEL_WRITE, version=payload.version)
-    current = identity.revisions(db, person.id)
-    previous = current[0] if current else None
-    values = payload.identity.model_dump()
-    if previous is None or any(previous[field] != value for field, value in values.items()):
-        identity.save_revision(db, person.id, actor.id, payload.identity, previous.id if previous else None)
-        identity.invalidate_handoff_evidence(db, person.id, actor.id)
-        audit(db, actor.id, "personnel.update", ["official_identity"], personnel=person.id)
-        person = personnel_scope(db, actor.id, record_id)
-    page = identity_page(db, person)
+    apply_official_identity(db, person, actor.id, payload.identity)
+    page = identity_page(db, personnel_scope(db, actor.id, record_id))
     db.commit()
     return page
+
+
+def apply_official_identity(db, person, actor_id, proposed):
+    """Append a material revision in the caller's transaction."""
+    current = identity.revisions(db, person.id)
+    previous = current[0] if current else None
+    if previous is not None and all(previous[field] == value for field, value in proposed.model_dump().items()):
+        return
+    identity.save_revision(db, person.id, actor_id, proposed, previous.id if previous else None)
+    identity.invalidate_handoff_evidence(db, person.id, actor_id)
+    audit(db, actor_id, "personnel.update", ["official_identity"], personnel=person.id)
 
 
 @router.post("/personnel/{record_id}/official-identity/verification", response_model=identity.OfficialIdentityPage)

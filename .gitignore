@@ -270,6 +270,7 @@ frontend/dist/
 !/backend/migrations/025_hr_reconciliation_exception_reviews.sql
 !/backend/migrations/026_hr_official_identity.sql
 !/backend/migrations/027_hr_employee_numbers.sql
+!/backend/migrations/028_hr_identity_corrections.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md

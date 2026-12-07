@@ -42,6 +42,7 @@ from app.modules.hr.personnel import router as hr_router
 from app.modules.hr.onboarding import router as hr_onboarding_router
 from app.modules.hr.employment import router as hr_employment_router
 from app.modules.hr.reconciliation_exceptions import router as hr_reconciliation_exceptions_router
+from app.modules.hr.correction_requests import router as hr_correction_requests_router
 # [END] APP-008
 
 
@@ -69,6 +70,7 @@ app.include_router(hr_router)
 app.include_router(hr_onboarding_router)
 app.include_router(hr_employment_router)
 app.include_router(hr_reconciliation_exceptions_router)
+app.include_router(hr_correction_requests_router)
 
 # [END] APP-002
 
@@ -109,7 +111,8 @@ app.add_middleware(
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
     if (request.url.path.rstrip("/") in {"/auth/login", "/auth/activate", "/employees/me/profile"}
-            or request.url.path.startswith(("/administration/accounts", "/administration/account-handoffs", "/hr/"))):
+            or request.url.path.startswith(("/administration/accounts", "/administration/account-handoffs", "/hr/",
+                                           "/employees/me/official-record"))):
         return JSONResponse(status_code=422, content={"detail": [
             {key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()
         ]}, headers={"Cache-Control": "no-store"})
