@@ -166,3 +166,68 @@ it("retains the current unit when changing only a job title", async () => {
   const post = fetchApi.mock.calls.find(([, options]) => options?.method === "POST");
   expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ department_id: 1, unit_id: 7, job_title_id: 3 });
 });
+
+it("invalidates a selected correction on refresh and restores keyboard focus on cancel", async () => {
+  const consoleError = vi.spyOn(console, "error");
+  let version = "reviewed";
+  fetchApi.mockImplementation(async path => path.includes("/history")
+    ? json({ records: [{ id: 1, starts_on: "2026-01-01",
+      ends_before: version === "reviewed" ? "2026-04-01" : "2026-05-01" }], next_cursor: null })
+    : json({ version, as_of: asOf, status: "separated", date_corrections_available: true }));
+  const user = userEvent.setup();
+  render(<EmploymentLifecycle id="9" departments={departments} titles={titles} />);
+  const correction = await screen.findByRole("button", { name: "Correct separation date" });
+  correction.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("heading", { name: "Correct separation date" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(correction).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.type(screen.getByLabelText("Correction reason"), "Previous draft");
+  version = "current";
+  await user.click(screen.getByRole("button", { name: "Refresh employment" }));
+  expect(await screen.findByText(/Last employed day 2026-04-30/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Correction reason")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Correct separation date" }));
+  expect(screen.getByLabelText("Correction reason")).toHaveValue("");
+  expect(consoleError.mock.calls.flat()).not.toContain(expect.stringContaining("same key"));
+  expect(fetchApi.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+});
+
+it("reloads after a concurrent correction and submits the new version only after renewed confirmation", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  let version = "reviewed";
+  const submitted: string[] = [];
+  fetchApi.mockImplementation(async (path, options) => {
+    if (options?.method === "POST") {
+      submitted.push(JSON.parse(String(options.body)).version);
+      if (version === "reviewed") {
+        version = "current";
+        return json({ detail: "Personnel record changed." }, 409);
+      }
+      return json({}, 201);
+    }
+    if (path.includes("/history")) return json({ records: [{ id: 8, episode_id: 1, operation: "separated",
+      actor_id: 3, separation_category: version === "reviewed" ? "resignation" : "redundancy" }], next_cursor: null });
+    return json({ version, as_of: asOf, status: "separated", historical_corrections_available: true });
+  });
+  const user = userEvent.setup();
+  render(<EmploymentLifecycle id="9" departments={departments} titles={titles} />);
+  async function correct() {
+    await user.click(await screen.findByRole("button", { name: "Correct separation category" }));
+    await user.selectOptions(screen.getByLabelText("Corrected separation category"), "retirement");
+    await user.type(screen.getByLabelText("Correction reason"), "Verified reason");
+    await user.click(screen.getByRole("button", { name: "Save historical correction" }));
+  }
+  await user.selectOptions(await screen.findByLabelText("History view"), "events");
+  await correct();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/review the current record/i);
+  expect(screen.queryByLabelText("Correction reason")).not.toBeInTheDocument();
+  expect(submitted).toEqual(["reviewed"]);
+  await user.selectOptions(await screen.findByLabelText("History view"), "events");
+  expect(await screen.findByText(/redundancy/)).toBeInTheDocument();
+  await correct();
+  expect(await screen.findByText("Historical correction saved.")).toBeInTheDocument();
+  expect(submitted).toEqual(["reviewed", "current"]);
+  expect(confirm).toHaveBeenCalledTimes(2);
+});

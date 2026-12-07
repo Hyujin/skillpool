@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { authFetch } from "../../api/authFetch";
-import { employmentStatuses, lastEmployedDay } from "./employmentPresentation";
+import { employmentStatuses, exceptionLabels, focusHeading, lastEmployedDay, type ExceptionKind } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
 type Episode = { id: number; starts_on: string | null; ends_before: string | null; classification: string | null };
@@ -46,22 +46,44 @@ function readable(value: string) {
   return value.replaceAll("_", " ").toLowerCase();
 }
 
+class EmploymentRequestError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Invalidated = (failure: EmploymentRequestError) => void;
+
+function handleFailure(failure: unknown, onInvalidated: Invalidated, setError: (message: string) => void) {
+  if (failure instanceof EmploymentRequestError && (failure.status === 404 || failure.status === 409)) {
+    onInvalidated(failure);
+  } else {
+    setError(failure instanceof Error ? failure.message : "Unable to save the employment change.");
+  }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await authFetch(path, options);
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Check the fields and try again.");
+  if (!response.ok) throw new EmploymentRequestError(
+    typeof body?.detail === "string" ? body.detail : "Check the fields and try again.", response.status,
+  );
   return body;
 }
 
 function useResource<T>(path: string | null, revision = 0) {
   const key = path ? `${path}:${revision}` : null;
-  const [result, setResult] = useState<{ key: string; data?: T; error?: string }>();
+  const [result, setResult] = useState<{ key: string; data?: T; error?: string; status?: number }>();
   useEffect(() => {
     if (!path || !key) return;
     const controller = new AbortController();
     request<T>(path, { signal: controller.signal }).then(
       data => { if (!controller.signal.aborted) setResult({ key, data }); },
-      error => { if (!controller.signal.aborted) setResult({ key, error: error.message }); },
+      error => { if (!controller.signal.aborted) setResult({
+        key, error: error.message, status: error instanceof EmploymentRequestError ? error.status : undefined,
+      }); },
     );
     return () => controller.abort();
   }, [path, key]);
@@ -75,18 +97,25 @@ function correctionValues(value?: CorrectionValues) {
     placement.unit_name, placement.job_title].filter(Boolean).join(" · ") : "";
 }
 
-function HistoryView({ path, revision, canCorrect, onCorrect, historical, onHistorical }: {
-  path: string; revision: number; canCorrect: boolean; onCorrect: (entry: Entry) => void;
-  historical: boolean; onHistorical: (entry: Entry, kind: HistoricalKind) => void;
+function HistoryView({ path, initialKind, canCorrect, onSelect, historical, canEditPlacement, onScopeLost, onNavigate }: {
+  path: string; initialKind: History; canCorrect: boolean; historical: boolean; canEditPlacement: boolean;
+  onSelect: (entry: Entry, kind: HistoricalKind | "date", trigger: HTMLButtonElement) => void;
+  onScopeLost?: () => void;
+  onNavigate: () => void;
 }) {
-  const [kind, setKind] = useState<History>("episodes");
+  const [kind, setKind] = useState<History>(initialKind);
   const [cursors, setCursors] = useState<number[]>([]);
+  const [revision, setRevision] = useState(0);
   const before = cursors.at(-1);
   const data = useResource<Page<Entry>>(`${path}/history?kind=${kind}${before ? "&before=" + before : ""}`, revision);
+  const status = data?.status;
+  useEffect(() => {
+    if (status === 404) onScopeLost?.();
+  }, [status, onScopeLost]);
   return <section className="hr-panel">
     <h3>Employment history</h3>
     <label>History view<select value={kind} onChange={event => {
-      setKind(event.target.value as History); setCursors([]);
+      onNavigate(); setKind(event.target.value as History); setCursors([]);
     }}>
       <option value="episodes">Employment episodes</option>
       <option value="placements">Organizational placements</option>
@@ -94,21 +123,26 @@ function HistoryView({ path, revision, canCorrect, onCorrect, historical, onHist
       {canCorrect && <option value="corrections">Separation date corrections</option>}
       {historical && <option value="historical_corrections">Commencement, placement and category corrections</option>}
     </select></label>
+    {data?.error && status !== 404 && <button type="button" onClick={() => setRevision(value => value + 1)}>
+      Retry history
+    </button>}
     {!data?.data ? <p role={data?.error ? "alert" : "status"}>{data?.error || "Loading history…"}</p> :
       data.data.records.length ? <ul className="hr-records">{data.data.records.map(entry => <li key={entry.id}>
         {kind === "episodes" ? <div><span>Start {entry.starts_on}
           {entry.ends_before && ` · Last employed day ${lastEmployedDay(entry.ends_before)}`}
           {entry.classification && ` · ${readable(entry.classification)}`}</span>
-          {canCorrect && entry.ends_before && <button type="button" onClick={() => onCorrect(entry)}>
+          {canCorrect && entry.ends_before && <button type="button" onClick={event => onSelect(entry, "date", event.currentTarget)}>
             Correct separation date
           </button>}
-          {historical && entry.starts_on && <button type="button" onClick={() => onHistorical(entry, "commencement")}>
+          {historical && canEditPlacement && entry.starts_on && <button type="button"
+            onClick={event => onSelect(entry, "commencement", event.currentTarget)}>
             Correct commencement
           </button>}</div>
           : kind === "placements" ? <div><strong>{entry.department_name} · {entry.job_title}</strong>
             {entry.unit_name && <p>{entry.unit_name}</p>}
             <p>Effective from {entry.effective_on}{entry.ends_before && ` · Ends before ${entry.ends_before}`}</p>
-            {historical && entry.episode_id && <button type="button" onClick={() => onHistorical(entry, "placement")}>
+            {historical && canEditPlacement && entry.episode_id && <button type="button"
+              onClick={event => onSelect(entry, "placement", event.currentTarget)}>
               Correct placement
             </button>}</div>
             : kind === "corrections" ? <div><strong>Separation date corrected</strong>
@@ -127,20 +161,24 @@ function HistoryView({ path, revision, canCorrect, onCorrect, historical, onHist
               </p>}
               {entry.justification && <p>{entry.justification}</p>}
               {historical && entry.operation === "separated" && entry.actor_id &&
-                <button type="button" onClick={() => onHistorical(entry, "category")}>Correct separation category</button>}</div>}
+                <button type="button" onClick={event => onSelect(entry, "category", event.currentTarget)}>Correct separation category</button>}</div>}
       </li>)}</ul> : <p>No {kind} to display.</p>}
     <nav className="hr-actions" aria-label="Employment history pages">
-      <button disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>Previous</button>
+      <button disabled={!cursors.length} onClick={() => {
+        onNavigate(); setCursors(cursors.slice(0, -1));
+      }}>Previous</button>
       <button disabled={data?.data?.next_cursor == null} onClick={() => {
-        if (data?.data?.next_cursor != null) setCursors([...cursors, data.data.next_cursor]);
+        if (data?.data?.next_cursor != null) {
+          onNavigate(); setCursors([...cursors, data.data.next_cursor]);
+        }
       }}>Next</button>
     </nav>
   </section>;
 }
 
-function HistoricalCorrectionForm({ entry, kind, path, version, departments, titles, onSaved, onCancel }: {
+function HistoricalCorrectionForm({ entry, kind, path, version, departments, titles, onSaved, onCancel, onInvalidated }: {
   entry: Entry; kind: HistoricalKind; path: string; version: string; departments: Choice[]; titles: Choice[];
-  onSaved: () => void; onCancel: () => void;
+  onSaved: () => void; onCancel: () => void; onInvalidated: Invalidated;
 }) {
   const [department, setDepartment] = useState(String(entry.department_id ?? ""));
   const [unit, setUnit] = useState(String(entry.unit_id ?? ""));
@@ -175,13 +213,13 @@ function HistoricalCorrectionForm({ entry, kind, path, version, departments, tit
       });
       onSaved();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Correction could not be saved.");
+      handleFailure(failure, onInvalidated, setError);
     } finally {
       setBusy(false);
     }
   }
   return <form className="hr-panel hr-fields" onSubmit={submit}>
-    <h3>{heading}</h3>
+    <h3 ref={focusHeading} tabIndex={-1}>{heading}</h3>
     {kind === "category" ? <label>Corrected separation category<select name="category" required defaultValue="">
       <option value="">Select category</option>
       {categories.map(item => <option key={item} value={item}>{readable(item)}</option>)}
@@ -219,8 +257,8 @@ function HistoricalCorrectionForm({ entry, kind, path, version, departments, tit
   </form>;
 }
 
-function DateCorrectionForm({ entry, path, version, onSaved, onCancel }: {
-  entry: Entry; path: string; version: string; onSaved: () => void; onCancel: () => void;
+function DateCorrectionForm({ entry, path, version, onSaved, onCancel, onInvalidated }: {
+  entry: Entry; path: string; version: string; onSaved: () => void; onCancel: () => void; onInvalidated: Invalidated;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -237,13 +275,13 @@ function DateCorrectionForm({ entry, path, version, onSaved, onCancel }: {
       });
       onSaved();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Separation date could not be corrected.");
+      handleFailure(failure, onInvalidated, setError);
     } finally {
       setBusy(false);
     }
   }
   return <form className="hr-panel hr-fields" onSubmit={submit}>
-    <h3>Correct separation date</h3>
+    <h3 ref={focusHeading} tabIndex={-1}>Correct separation date</h3>
     <p>Recorded first day no longer employed: {entry.ends_before}</p>
     <label>Correct first day no longer employed<input name="date" type="date" required /></label>
     <label>Correction reason<textarea name="reason" required maxLength={500} /></label>
@@ -253,8 +291,9 @@ function DateCorrectionForm({ entry, path, version, onSaved, onCancel }: {
   </form>;
 }
 
-function EmploymentForm({ action, summary, departments, titles, path, onSaved }: {
-  action: Action; summary: Summary; departments: Choice[]; titles: Choice[]; path: string; onSaved: () => void;
+function EmploymentForm({ action, summary, departments, titles, path, onSaved, onInvalidated }: {
+  action: Action; summary: Summary; departments: Choice[]; titles: Choice[]; path: string;
+  onSaved: () => void; onInvalidated: Invalidated;
 }) {
   const [department, setDepartment] = useState(String(summary.placement?.department_id ?? ""));
   const [unit, setUnit] = useState(action === "move" ? String(summary.placement?.unit_id ?? "") : "");
@@ -296,7 +335,7 @@ function EmploymentForm({ action, summary, departments, titles, path, onSaved }:
       });
       onSaved();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Unable to save employment change.");
+      handleFailure(failure, onInvalidated, setError);
     } finally {
       setBusy(false);
     }
@@ -340,23 +379,58 @@ function EmploymentForm({ action, summary, departments, titles, path, onSaved }:
   </form>;
 }
 
-export default function EmploymentLifecycle({ id, departments, titles }: {
-  id: string; departments: Choice[]; titles: Choice[];
+export default function EmploymentLifecycle({ id, departments, titles, context, onScopeLost, organizationError, retryOrganization }: {
+  id: string; departments?: Choice[]; titles?: Choice[]; context?: ExceptionKind; onScopeLost?: () => void;
+  organizationError?: string; retryOrganization?: () => void;
 }) {
   const path = `/hr/personnel/${encodeURIComponent(id)}/employment`;
   const [revision, setRevision] = useState(0);
   const [action, setAction] = useState<Action>();
-  const [correction, setCorrection] = useState<Entry>();
-  const [historical, setHistorical] = useState<{ entry: Entry; kind: HistoricalKind }>();
+  const [selection, setSelection] = useState<{
+    entry: Entry; kind: HistoricalKind | "date"; version: string; trigger: HTMLButtonElement;
+  }>();
   const [notice, setNotice] = useState("");
   const [reconciling, setReconciling] = useState(false);
   const [reconciliationError, setReconciliationError] = useState("");
   const result = useResource<Summary>(path, revision);
   const summary = result?.data;
+  const status = result?.status;
+  useEffect(() => {
+    if (status === 404) onScopeLost?.();
+  }, [status, onScopeLost]);
+  const canEditPlacement = Boolean(departments && titles);
+  const currentSelection = summary && selection?.version === summary.version ? selection : undefined;
+
+  function refresh(message = "") {
+    setSelection(undefined);
+    setAction(undefined);
+    setReconciliationError(message);
+    setRevision(value => value + 1);
+  }
+
+  function invalidated(failure: EmploymentRequestError) {
+    if (failure.status === 404 && onScopeLost) {
+      onScopeLost();
+      return;
+    }
+    setNotice("");
+    refresh(failure.status === 409
+      ? `${failure.message} Review the current record and confirm the action again.` : failure.message);
+  }
+
+  function cancelCorrection() {
+    currentSelection?.trigger.focus();
+    setSelection(undefined);
+  }
   const available: Action[] = summary?.status === "pre_employment" ? ["commence"]
     : summary?.status === "separated" ? ["rehire"] : summary?.status === "active" ? ["move", "separate"]
       : summary?.status === "separation_scheduled" ? ["move"] : [];
   if (summary?.status === "active" && summary.resignation_notice_available) available.push("resignation-notice");
+  const actionsAvailable = available.filter(item => canEditPlacement || item === "separate" || item === "resignation-notice");
+  const initialKind: History = context === "history_corrected"
+    ? summary?.historical_corrections_available ? "historical_corrections"
+      : summary?.date_corrections_available ? "corrections" : "events"
+    : "episodes";
 
   async function reconcile() {
     if (!summary?.can_reconcile || reconciling || !window.confirm(
@@ -372,10 +446,9 @@ export default function EmploymentLifecycle({ id, departments, titles }: {
         body: JSON.stringify({ version: summary.version }),
       });
       setNotice("HR employment authority confirmed.");
-      setAction(undefined);
-      setRevision(value => value + 1);
+      refresh();
     } catch (failure) {
-      setReconciliationError(failure instanceof Error ? failure.message : "Reconciliation could not be confirmed.");
+      handleFailure(failure, invalidated, setReconciliationError);
     } finally {
       setReconciling(false);
     }
@@ -383,14 +456,18 @@ export default function EmploymentLifecycle({ id, departments, titles }: {
   return <>
     <section className="hr-panel">
       <h3>Employment</h3>
+      {context && <p>Review context: {exceptionLabels[context]}</p>}
+      {organizationError && <p role="alert">Organization choices unavailable. {organizationError}{" "}
+        <button type="button" onClick={retryOrganization}>Retry organization</button></p>}
+      {reconciliationError && <p role="alert">{reconciliationError}</p>}
       {notice && <p role="status">{notice}</p>}
+      {result?.error && status !== 404 && <button type="button" onClick={() => refresh()}>Retry employment</button>}
       {!summary ? <p role={result?.error ? "alert" : "status"}>{result?.error || "Loading employment…"}</p> : <>
         <p><strong>{employmentStatuses[summary.status]}</strong> · As of {summary.as_of}</p>
         {summary.employment_authority && <p>Employment source: {
           summary.employment_authority === "hr" ? "Verified HR employment" : "Legacy employment record"
         }</p>}
         {summary.legacy_employment_conflict && <p>The legacy status differs from verified HR employment. Review the discrepancy.</p>}
-        {reconciliationError && <p role="alert">{reconciliationError}</p>}
         {summary.episode && <p>{summary.episode.starts_on && `Start ${summary.episode.starts_on}`}
           {summary.episode.ends_before && ` · First day no longer employed ${summary.episode.ends_before}`}
           {summary.episode.classification && ` · ${readable(summary.episode.classification)}`}</p>}
@@ -406,30 +483,36 @@ export default function EmploymentLifecycle({ id, departments, titles }: {
           {summary.can_reconcile && <button type="button" onClick={reconcile} disabled={reconciling}>
             Confirm HR employment authority
           </button>}
-          {available.map(item => <button key={item} type="button" aria-pressed={action === item}
-            onClick={() => setAction(item)}>{actions[item]}</button>)}
-          <button type="button" onClick={() => { setRevision(revision+1); setAction(undefined); }}>Refresh employment</button>
+          {actionsAvailable.map(item => <button key={item} type="button" aria-pressed={action === item}
+            onClick={() => { setSelection(undefined); setAction(item); }}>{actions[item]}</button>)}
+          <button type="button" onClick={() => refresh()}>Refresh employment</button>
         </div>
       </>}
     </section>
-    {summary && action && available.includes(action) && <EmploymentForm key={action} action={action} summary={summary}
-      departments={departments} titles={titles} path={path} onSaved={() => {
-        setNotice("Employment change saved."); setAction(undefined); setRevision(revision+1);
+    {summary && action && actionsAvailable.includes(action) && <EmploymentForm key={action} action={action} summary={summary}
+      departments={departments ?? []} titles={titles ?? []} path={path} onInvalidated={invalidated} onSaved={() => {
+        setNotice("Employment change saved."); refresh();
       }} />}
-    {summary && correction && <DateCorrectionForm key={`correction-${correction.id}`} path={path} entry={correction}
-      version={summary.version} onCancel={() => setCorrection(undefined)} onSaved={() => {
-        setCorrection(undefined); setNotice("Separation date corrected."); setRevision(value => value + 1);
+    {summary && <HistoryView key={`history-${revision}`} path={path} initialKind={initialKind}
+      canCorrect={Boolean(summary.date_corrections_available)} canEditPlacement={canEditPlacement}
+      historical={Boolean(summary.historical_corrections_available)} onScopeLost={onScopeLost}
+      onNavigate={() => setSelection(undefined)}
+      onSelect={(entry, kind, trigger) => {
+        setAction(undefined);
+        setSelection({ entry, kind, trigger, version: summary.version });
       }} />}
-    {summary && <HistoryView key={revision} path={path} revision={revision}
-      canCorrect={Boolean(summary.date_corrections_available)} onCorrect={entry => {
-        setHistorical(undefined); setCorrection(entry);
-      }} historical={Boolean(summary.historical_corrections_available)} onHistorical={(entry, kind) => {
-        setCorrection(undefined); setHistorical({ entry, kind });
+    {currentSelection?.kind === "date" && <DateCorrectionForm key={`date-${currentSelection.entry.id}`}
+      path={path} entry={currentSelection.entry} version={currentSelection.version}
+      onCancel={cancelCorrection} onInvalidated={invalidated} onSaved={() => {
+        setNotice("Separation date corrected."); refresh();
       }} />}
-    {summary && historical && <HistoricalCorrectionForm key={`${historical.kind}-${historical.entry.id}`}
-      {...historical} path={path} version={summary.version} departments={departments} titles={titles}
-      onCancel={() => setHistorical(undefined)} onSaved={() => {
-        setHistorical(undefined); setNotice("Historical correction saved."); setRevision(value => value + 1);
-      }} />}
+    {currentSelection && currentSelection.kind !== "date" &&
+      (currentSelection.kind === "category" || canEditPlacement) &&
+      <HistoricalCorrectionForm key={`${currentSelection.kind}-${currentSelection.entry.id}`}
+        entry={currentSelection.entry} kind={currentSelection.kind} version={currentSelection.version}
+        path={path} departments={departments ?? []} titles={titles ?? []}
+        onCancel={cancelCorrection} onInvalidated={invalidated} onSaved={() => {
+          setNotice("Historical correction saved."); refresh();
+        }} />}
   </>;
 }

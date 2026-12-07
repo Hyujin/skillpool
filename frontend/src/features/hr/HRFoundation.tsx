@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
 import { PersonnelOnboarding } from "./Onboarding";
 import EmploymentLifecycle from "./EmploymentLifecycle";
 import ReconciliationExceptions from "./ReconciliationExceptions";
-import { employmentStatuses, lastEmployedDay } from "./employmentPresentation";
+import { employmentStatuses, exceptionLabels, focusHeading, lastEmployedDay, type ExceptionKind } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
 type Unit = Choice & { department_id: number; is_active: boolean; version: number };
@@ -18,14 +18,24 @@ type Personnel = {
 };
 type Details = Personnel & { employment_episodes: { starts_on: string; ends_before: string | null }[] };
 type Page<T> = { records: T[]; next_cursor: number | null };
+type DirectoryState = { query: string; department: string; status: string; cursors: number[] };
+const initialDirectory: DirectoryState = { query: "", department: "", status: "", cursors: [0] };
+
+class HRResponseError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await authFetch(`/hr${path}`, options);
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
     const detail = problem?.detail;
-    throw new Error(typeof detail === "string" ? detail : Array.isArray(detail)
-      ? "Check the highlighted requirements and try again." : "The HR request failed. Try again.");
+    throw new HRResponseError(typeof detail === "string" ? detail : Array.isArray(detail)
+      ? "Check the highlighted requirements and try again." : "The HR request failed. Try again.", response.status);
   }
   return response.json();
 }
@@ -35,14 +45,14 @@ function save<T>(path: string, method: string, body: object) {
 }
 
 function useResource<T>(path: string | null) {
-  const [state, setState] = useState<{ path: string; data?: T; error?: string }>();
+  const [state, setState] = useState<{ path: string; data?: T; error?: string; status?: number }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     request<T>(path, { signal: controller.signal }).then(
       data => { if (!controller.signal.aborted) setState({ path, data }); },
-      error => { if (!controller.signal.aborted) setState({ path, error: message(error) }); },
+      error => { if (!controller.signal.aborted) setState({ path, error: message(error), status: error instanceof HRResponseError ? error.status : undefined }); },
     );
     return () => controller.abort();
   }, [path, revision]);
@@ -119,9 +129,9 @@ function Overview() {
   </>;
 }
 
-function PersonnelList({ records }: { records: Personnel[] }) {
+function PersonnelList({ records, directory }: { records: Personnel[]; directory?: DirectoryState }) {
   return <ul className="hr-records">{records.map(record => <li key={record.id}>
-    <div><Link to={`/hr?section=record&id=${record.id}`}>{record.display_name}</Link>
+    <div><Link to={`/hr?section=record&id=${record.id}`} state={directory}>{record.display_name}</Link>
       <p className="hr-muted">{record.intake_reference && `${record.intake_reference} · `}{record.department_name}
         {record.unit_name && ` · ${record.unit_name}`}</p></div>
     <div className="hr-actions">
@@ -133,43 +143,58 @@ function PersonnelList({ records }: { records: Personnel[] }) {
 
 function Directory() {
   const organization = useResource<Organization>("/organization");
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [department, setDepartment] = useState("");
-  const [status, setStatus] = useState("");
-  const [cursors, setCursors] = useState([0]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const directory: DirectoryState = location.state ?? initialDirectory;
+  const { query, department, status, cursors } = directory;
+  const [search, setSearch] = useState(query);
+  const departmentUnavailable = Boolean(department && organization.data &&
+    !organization.data.departments.some(item => String(item.id) === department));
   const filters = new URLSearchParams({ q: query, cursor: String(cursors.at(-1)) });
   if (department) filters.set("department_id", department);
   if (status) filters.set("has_account", status);
-  const { data, error, reload } = useResource<Page<Personnel>>(
-    `/personnel?${filters}`,
-  );
+  const result = useResource<Page<Personnel>>(departmentUnavailable ? null : `/personnel?${filters}`);
+  const { data, error, reload } = result;
+  const invalidPage = cursors.length > 1 && (data?.records.length === 0 || result.status === 422);
+
+  useEffect(() => {
+    if (!departmentUnavailable && !invalidPage) return;
+    navigate(location.pathname + location.search, { replace: true, state: {
+      query, status, department: departmentUnavailable ? "" : department, cursors: [0],
+    } });
+  }, [departmentUnavailable, invalidPage, navigate, location.pathname, location.search, query, status, department]);
+
+  function update(changes: Partial<DirectoryState>) {
+    navigate(location.pathname + location.search, { replace: true, state: { ...directory, ...changes } });
+  }
   return <>
-    <header className="hr-heading"><div><h2>Personnel directory</h2><p>Find prospects and linked personnel in your departments.</p></div>
+    <header className="hr-heading"><div><h2 ref={focusHeading} tabIndex={-1}>Personnel directory</h2>
+      <p>Find prospects and linked personnel in your departments.</p></div>
       <Link className="hr-primary" to="/hr?section=new">Create pre-employment record</Link></header>
     <section className="hr-panel" aria-label="Personnel results">
-    <form className="hr-actions" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); setCursors([0]); }}>
+    <form className="hr-actions" onSubmit={event => { event.preventDefault(); update({ query: search.trim(), cursors: [0] }); }}>
       <label>Search personnel<input maxLength={120} value={search} onChange={event => setSearch(event.target.value)} /></label>
       <label>Filter by department<select value={department} disabled={!organization.data} onChange={event => {
-        setDepartment(event.target.value); setCursors([0]);
+        update({ department: event.target.value, cursors: [0] });
       }}><option value="">All authorized departments</option><Options choices={organization.data?.departments ?? []} /></select></label>
-      <label>Account status<select value={status} onChange={event => { setStatus(event.target.value); setCursors([0]); }}>
+      <label>Account status<select value={status} onChange={event => { update({ status: event.target.value, cursors: [0] }); }}>
         <option value="">All statuses</option><option value="false">No account linked</option><option value="true">Account linked</option>
       </select></label>
       <button>Search</button>
     </form>
     {organization.error && <Feedback error={organization.error} retry={organization.reload} />}
-    {!data ? <Feedback error={error} retry={reload} /> : <>
+    {!data || invalidPage ? <Feedback error={invalidPage ? undefined : error} retry={reload} /> : <>
       {data.records.length === 0 ? <p>No personnel records found in your scope{query || department || status ? " for these filters." : "."}</p>
-        : <PersonnelList records={data.records} />}
-      <Pagination history={cursors} setHistory={setCursors} next={data.next_cursor} />
+        : <PersonnelList records={data.records} directory={directory} />}
+      <Pagination history={cursors} setHistory={next => update({ cursors: next })} next={data.next_cursor} />
     </>}
     </section>
   </>;
 }
 
-function PersonnelForm({ organization, record, onSaved }: {
+function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
   organization: Organization; record?: Details; onSaved: (record: Details) => void;
+  onInvalidated?: (failure: HRResponseError) => void;
 }) {
   const [department, setDepartment] = useState(String(record?.department_id ?? ""));
   const [unit, setUnit] = useState(String(record?.unit_id ?? ""));
@@ -194,7 +219,13 @@ function PersonnelForm({ organization, record, onSaved }: {
           ...links, department_id: Number(department), prospect_name: String(fields.get("name")).trim(),
         });
       onSaved(result);
-    } catch (failure) { setError(message(failure)); }
+    } catch (failure) {
+      if (onInvalidated && failure instanceof HRResponseError && (failure.status === 404 || failure.status === 409)) {
+        onInvalidated(failure);
+      } else {
+        setError(message(failure));
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -231,20 +262,34 @@ function PersonnelForm({ organization, record, onSaved }: {
   </form>;
 }
 
-function RecordView({ id, organization, notice, onSaved, employment }: {
-  id: string; organization: Organization; notice: string; onSaved: (text: string) => void; employment: boolean;
+function RecordView({ id, organization, notice, onSaved, employment, context }: {
+  id: string; organization: ReturnType<typeof useResource<Organization>>;
+  notice: string; onSaved: (text: string) => void; employment: boolean; context?: ExceptionKind;
 }) {
-  const { data, error, reload } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
+  const { state } = useLocation();
+  const { data, error, reload, status } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  if (!data) return <Feedback error={error} retry={reload} />;
+  const [scopeLost, setScopeLost] = useState(false);
+  const [conflict, setConflict] = useState("");
+  const onScopeLost = useCallback(() => setScopeLost(true), []);
+  const back = employment && !context
+    ? `/hr?section=record&id=${encodeURIComponent(id)}`
+    : context ? "/hr?section=exceptions" : "/hr?section=personnel";
+  const backLabel = employment && !context ? "Back to personnel record"
+    : context ? "Back to reconciliation exceptions" : "Back to personnel directory";
+  const backLink = <Link to={back} state={state}>{backLabel}</Link>;
+  if (scopeLost) return <>{backLink}<Feedback error="Record not found." /></>;
+  if (!data) return <>{backLink}<Feedback error={error} retry={status === 404 ? undefined : reload} /></>;
   if (employment) return <>
-    <Link to={`/hr?section=record&id=${encodeURIComponent(id)}`}>Back to personnel record</Link>
-    <h2>{data.display_name}</h2>
-    <EmploymentLifecycle id={id} departments={organization.departments} titles={organization.titles} />
+    {backLink}
+    <h2 ref={focusHeading} tabIndex={-1}>{data.display_name}</h2>
+    <EmploymentLifecycle id={id} departments={organization.data?.departments} titles={organization.data?.titles}
+      context={context} onScopeLost={onScopeLost} organizationError={organization.error} retryOrganization={organization.reload} />
   </>;
   return <>
-    <Link to="/hr?section=personnel">Back to personnel directory</Link>
-    <h2>{data.display_name}</h2>
+    {backLink}
+    <h2 ref={focusHeading} tabIndex={-1}>{data.display_name}</h2>
+    {conflict && <p role="alert">{conflict}</p>}
     {notice && <p role="status">{notice}</p>}
     <dl className="hr-panel hr-summary">{data.intake_reference && <><dt>Intake reference</dt><dd>{data.intake_reference}</dd></>}
       <dt>Department</dt><dd>{data.department_name}</dd>
@@ -252,14 +297,22 @@ function RecordView({ id, organization, notice, onSaved, employment }: {
       <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No account linked"}</dd></dl>
     <h3>Organization details</h3>
     {data.placement_managed ? <p>Manage unit and job title in the Employment workspace.</p> :
-      <PersonnelForm key={`${id}-${data.version}`} organization={organization} record={data}
-        onSaved={() => { onSaved("Organization details saved."); reload(); }} />}
+      !organization.data ? <Feedback error={organization.error} retry={organization.reload} /> :
+      <PersonnelForm key={`${id}-${data.version}`} organization={organization.data} record={data}
+        onSaved={() => { setConflict(""); onSaved("Organization details saved."); reload(); }}
+        onInvalidated={failure => {
+          if (failure.status === 404) onScopeLost();
+          else {
+            setConflict(`${failure.message} Review the current organization details before saving again.`);
+            reload();
+          }
+        }} />}
     <h3>Employment history</h3>
     {data.employment_episodes.length ? <ul>{data.employment_episodes.map(episode =>
       <li key={episode.starts_on}>Start {episode.starts_on}
         {episode.ends_before && ` · Last employed day ${lastEmployedDay(episode.ends_before)}`}</li>)}</ul>
       : <p>No employment episodes to display.</p>}
-    <Link to={`/hr?section=employment&id=${data.id}`}>Manage employment</Link>
+    <Link to={`/hr?section=employment&id=${data.id}`} state={state}>Manage employment</Link>
     {data.intake_reference && data.version !== null && <>
       <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
         onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
@@ -337,16 +390,20 @@ export default function HRFoundation({ section }: { section: string }) {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<{ id: number; text: string }>();
   const id = params.get("id") ?? "";
+  const requestedContext = params.get("context");
+  const context = requestedContext && Object.hasOwn(exceptionLabels, requestedContext)
+    ? requestedContext as ExceptionKind : undefined;
   const organizable = ["new", "record", "organization", "employment"].includes(section);
-  const { data, error, reload } = useResource<Organization>(organizable ? "/organization" : null);
+  const organization = useResource<Organization>(organizable ? "/organization" : null);
+  const { data, error, reload } = organization;
   if (section === "personnel") return <Directory />;
   if (section === "exceptions") return <ReconciliationExceptions />;
   if (!organizable) return <Overview />;
-  if (!data) return <Feedback error={error} retry={reload} />;
-  if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}`} id={id} organization={data}
+  if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}-${context}`} id={id} organization={organization} context={context}
     employment={section === "employment"}
     notice={String(notice?.id) === id ? notice?.text ?? "" : ""}
     onSaved={text => setNotice({ id: Number(id), text })} />;
+  if (!data) return <Feedback error={error} retry={reload} />;
   if (!data.departments.length) return <p>No departments are assigned to your HR account.</p>;
   if (section === "organization") return <OrganizationView organization={data} />;
   return <><header className="hr-heading"><h2>Create pre-employment record</h2>
