@@ -221,8 +221,18 @@ __marimo__/
 
 # [START] SKILLPOOL: Project-specific exclusions
 
-# PostgreSQL backups
+# PostgreSQL backups, dumps and local connection files
 /backups/
+*.dump
+*.dump.gz
+*.backup
+*.backup.gz
+*.sql.gz
+*.sql.zip
+*.sql.bak
+.pgpass
+pgpass.conf
+.pg_service.conf
 
 # Employee-uploaded files
 /backend/uploads/
@@ -271,6 +281,13 @@ frontend/dist/
 !/backend/migrations/026_hr_official_identity.sql
 !/backend/migrations/027_hr_employee_numbers.sql
 !/backend/migrations/028_hr_identity_corrections.sql
+!/backend/migrations/029_hr_classification_corrections.sql
+!/backend/migrations/030_hr_reporting_assignments.sql
+!/backend/migrations/031_employment_access.sql
+!/backend/migrations/032_hr_classification_transitions.sql
+!/backend/migrations/033_hr_reporting_corrections.sql
+!/docs/stage11_fingerprint.sql
+!/docs/stage11_release_checks.sql
 !/backend/dev_seed/verification_schema.sql
 TEYVATCORE_CONTEXT.md
 TeyvatCore_PM_Requirements.md
@@ -281,3 +298,12 @@ TeyvatCore_PM_Requirements.md
 
 # Local visual-review artifacts (may contain demo application data)
 /frontend/screenshots/
+
+# Local verification evidence, including probes, reports and screenshots
+/logs/
+
+# Local launcher and temporary development files
+/Start-SkillPool.ps1
+/tmp/
+/temp/
+*.tmp

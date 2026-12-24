@@ -69,6 +69,7 @@ Follow existing architectural patterns and module boundaries.
 - Preserve accessibility and responsive behavior.
 
 ## 10. Testing
+- Save verification logs under `logs/phase<number>/` for phased work and `logs/` for other runs. Keep the project root free of log files.
 - Add or update tests for behavioral changes.
 - Test successful paths, edge cases, and validation failures.
 - Verify backward compatibility.
