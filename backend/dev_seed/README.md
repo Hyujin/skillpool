@@ -223,7 +223,10 @@ rows in a serializable transaction, validates them before committing, and
 rolls back on conflicts. To make new fixture accounts sign-in capable with
 a shared demo password, set `SKILLPOOL_STAFFING50_PASSWORD` before the **initial**
 apply. The completed run used randomly generated passwords that were discarded.
-Reruns preserve existing password hashes.
+Reruns preserve existing password hashes. Login addresses use
+`staffing50.NNN@example.com` so the login and profile validators accept them.
+The seeder detects earlier `@example.invalid` login rows and refuses to create
+duplicates. Reconcile their addresses in place before rerunning the seeder.
 
 The first run inserted 50 employees, 50 complete profile rows, 50 employment
 and availability rows, 50 fictional compensation rows, 261 skills, 50

@@ -30,7 +30,7 @@ OFFICE_DETAILS = {
 
 
 def identity(person):
-    return f"staffing50.{person['number']:03}@example.invalid"
+    return f"staffing50.{person['number']:03}@example.com"
 
 
 def populate(connection, tables, people, password):
@@ -266,8 +266,10 @@ def run(*, apply=False):
                                                  schema="public", autoload_with=connection)
         people = workforce()
         expected = {identity(p) for p in people}
-        existing = set(connection.execute(select(tables["employees"].c.email).where(
-            tables["employees"].c.email.like("staffing50.%@example.invalid"))).scalars())
+        email = tables["employees"].c.email
+        # Include legacy identities so a rerun cannot silently duplicate the workforce.
+        existing = set(connection.execute(select(email).where(
+            email.like("staffing50.%@example.invalid") | email.like("staffing50.%@example.com"))).scalars())
         if existing and existing != expected:
             raise SeedError("The staffing50 identity namespace is partially occupied or contains unexpected rows")
         if not apply and existing != expected:
