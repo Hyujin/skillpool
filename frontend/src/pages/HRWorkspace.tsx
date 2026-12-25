@@ -3,7 +3,7 @@ import type { Employee } from "../App";
 import { Link, useSearchParams } from "react-router-dom";
 import WorkspaceShell, { type WorkspaceItem } from "../components/WorkspaceShell";
 import HRFoundation from "../features/hr/HRFoundation";
-import { HRViewer } from "../features/hr/HRActor";
+import { HRViewer } from "../features/hr/hrViewer";
 import "./HRWorkspace.css";
 
 const plannedAreas = [

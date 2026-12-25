@@ -77,6 +77,8 @@ Follow existing architectural patterns and module boundaries.
 - Report test results accurately, including skipped or unexecuted checks.
 - Never claim tests passed unless they were executed.
 
+Before requesting commit or publication authorization for frontend changes, verify the exact candidate in a clean checkout using the Node version and lockfile in `.github/workflows/frontend-tests.yml` (currently Node 22). From `frontend`, run `npm ci`, `npm run lint`, `npm run test:ci`, then `npm run build`. Require zero lint errors and warnings. Record each command, exit status, test totals and any skips. TypeScript and Vite cannot substitute for ESLint. Inspect full job logs on failure or reproduce the workflow locally if logs are unavailable. Annotations alone can omit errors. Run affected authenticated journeys on isolated fixtures. Reuse results only when the relevant candidate and workflow inputs are unchanged.
+
 ## 11. Change Management
 Before modifying code:
 1. Inspect the affected implementation and dependencies.

@@ -1,7 +1,5 @@
-import { createContext, useContext } from "react";
-import type { Employee } from "../../App";
-
-export const HRViewer = createContext<Employee | undefined>(undefined);
+import { useContext } from "react";
+import { HRViewer } from "./hrViewer";
 
 export function HRActor({ id }: { id: number }) {
   const viewer = useContext(HRViewer);

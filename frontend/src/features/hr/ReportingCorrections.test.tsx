@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -80,4 +80,27 @@ it("loads the selected record and resets pagination when filtering decisions", a
   await user.selectOptions(screen.getByLabelText("Status"), "pending");
   expect(screen.getByText(/Subject 0/)).toBeInTheDocument();
   expect(screen.queryByText(/Subject 10/)).not.toBeInTheDocument();
+});
+
+it("clears private history on refresh and ignores a late response after switching records", async () => {
+  const page = (record: string) => <MemoryRouter><ReportingCorrections home="/hr" record={record} /></MemoryRouter>;
+  const inbox = (subject: string) => json({ history: [], reviews: [], notices: [
+    { ...interval, subject, id: 1, status: "pending", requested_at: "2026-03-01" },
+  ] });
+  let finish!: (response: Response) => void;
+  api.mockResolvedValueOnce(inbox("First record"))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(inbox("Current record"));
+  const { rerender } = render(page("1"));
+  expect(await screen.findByText(/First record/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(screen.queryByText(/First record/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Loading reporting history/)).toBeInTheDocument();
+  const signal = api.mock.calls[1][1]?.signal;
+  rerender(page("2"));
+  expect(signal?.aborted).toBe(true);
+  expect(await screen.findByText(/Current record/)).toBeInTheDocument();
+  await act(async () => finish(inbox("Private stale response")));
+  expect(screen.queryByText(/Private stale response/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Current record/)).toBeInTheDocument();
 });

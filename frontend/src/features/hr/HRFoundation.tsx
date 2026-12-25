@@ -1,11 +1,12 @@
 import { Status } from "../../components/Status";
-import { ActionDialog, DialogActions, DialogTrigger, RecordContext } from "../../components/ActionDialog";
-import { HRViewer } from "./HRActor";
+import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
+import { HRViewer } from "./hrViewer";
+import { RecordContext } from "../../components/recordContext";
 import { useContext, useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
-import { ApplicationAccess, PersonnelOnboarding, accountLabels, type Onboarding } from "./Onboarding";
+import { ApplicationAccess, PersonnelOnboarding, type Onboarding } from "./Onboarding";
 import Timeline from "./Timeline";
 import ReportingCorrections from "./ReportingCorrections";
 import EmploymentLifecycle, { type Summary, type ReportingPage } from "./EmploymentLifecycle";
@@ -13,7 +14,7 @@ import ReconciliationExceptions from "./ReconciliationExceptions";
 import { HRCorrectionQueue } from "./IdentityCorrections";
 import OfficialIdentity, { OfficialNameFields } from "./OfficialIdentity";
 import { readLegalIdentity } from "./officialName";
-import { businessDate, businessLabel, employmentStatuses, exceptionLabels, focusHeading, type ExceptionKind } from "./employmentPresentation";
+import { accountLabels, businessDate, businessLabel, employmentStatuses, exceptionLabels, focusHeading, type ExceptionKind } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
 type Unit = Choice & { department_id: number; is_active: boolean; version: number };

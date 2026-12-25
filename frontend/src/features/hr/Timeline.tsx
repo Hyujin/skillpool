@@ -1,6 +1,6 @@
 import { businessDate } from "./employmentPresentation";
 import { Status } from "../../components/Status";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "../../api/authFetch";
 import type { Summary, Entry, ReportingEntry } from "./EmploymentLifecycle";
 
@@ -60,21 +60,22 @@ async function timeline(path: string, summary: Summary, signal: AbortSignal) {
 }
 
 export default function Timeline({path,summary,preview=false}:{path:string;summary:Summary;preview?:boolean}) {
-  const [events,setEvents] = useState<Event[]>();
-  const [failed,setFailed] = useState(false);
-  const [revision,retry] = useState(0);
-  const [limit,setLimit] = useState(12);
-  useEffect(()=>{
-    const controller=new AbortController();
-    setEvents(undefined);
-    setFailed(false);
-    timeline(path,summary,controller.signal).then(items=>{
-      if (!controller.signal.aborted) setEvents(items);
-    },()=>{if (!controller.signal.aborted) setFailed(true);});
-    return ()=>controller.abort();
-  },[path,summary,revision]);
-  if (failed) return <p role="alert">Could not load the complete timeline. <button onClick={()=>retry(v=>v+1)}>Retry timeline</button></p>;
-  if (!events) return <p role="status">Loading timeline…</p>;
+  const [revision, retry] = useState(0);
+  const [limit, setLimit] = useState(12);
+  const request = useMemo(() => ({ path, summary, revision }), [path, summary, revision]);
+  const [result, setResult] = useState<{ request: typeof request; events: Event[] | null }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    timeline(request.path, request.summary, controller.signal).then(items => {
+      if (!controller.signal.aborted) setResult({ request, events: items });
+    }, () => {
+      if (!controller.signal.aborted) setResult({ request, events: null });
+    });
+    return () => controller.abort();
+  }, [request]);
+  if (result?.request !== request) return <p role="status">Loading timeline…</p>;
+  const { events } = result;
+  if (!events) return <p role="alert">Could not load the complete timeline. <button onClick={() => retry(v => v + 1)}>Retry timeline</button></p>;
   if (!events.length) return <p>No employment activity visible yet.</p>;
   const visible = preview ? events.filter(e=>e.day<=summary.as_of).slice(0,3) : events.slice(0,limit);
   if (!visible.length) return <p>Only scheduled activity is available.</p>;

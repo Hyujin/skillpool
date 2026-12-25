@@ -1,7 +1,7 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { RecordContext } from "./recordContext";
 import "./ActionDialog.css";
 
-export const RecordContext = createContext("");
 const CancelContext = createContext<() => void>(() => {});
 
 type DialogProps = {

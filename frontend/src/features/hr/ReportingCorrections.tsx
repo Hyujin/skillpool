@@ -65,9 +65,15 @@ function PagedCards<T>({ rows, children }: { rows: T[]; children: (row: T) => Re
   </>;
 }
 
-export default function ReportingCorrections({ home, record, queue = false }: {
+type ReportingProps = {
   home: string; record?: string; queue?: boolean;
-}) {
+};
+
+export default function ReportingCorrections(props: ReportingProps) {
+  return <ReportingInbox key={props.record} {...props} />;
+}
+
+function ReportingInbox({ home, record, queue = false }: ReportingProps) {
   const query = record ? "?record_id=" + encodeURIComponent(record) : "";
   const [data, setData] = useState<Inbox>();
   const [revision, setRevision] = useState(0);
@@ -76,7 +82,6 @@ export default function ReportingCorrections({ home, record, queue = false }: {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    setData(undefined);
     async function load() {
       try {
         const response = await authFetch(path + query, { signal: controller.signal });
@@ -90,6 +95,11 @@ export default function ReportingCorrections({ home, record, queue = false }: {
     void load();
     return () => controller.abort();
   }, [query, revision]);
+
+  function refresh() {
+    setData(undefined);
+    setRevision(v => v + 1);
+  }
 
   async function save(suffix: string, body: object, action: string) {
     if (busy || !window.confirm(action + "? This will be recorded in the audit history.")) return;
@@ -105,14 +115,13 @@ export default function ReportingCorrections({ home, record, queue = false }: {
         setError(result.detail?.message ?? (typeof result.detail === "string" ? result.detail :
           "Check the dates, work email and required fields."));
         if ([403, 404, 409].includes(response.status)) {
-          setData(undefined);
-          setRevision(v => v + 1);
+          refresh();
         }
         return;
       }
       window.dispatchEvent(new Event("reporting-updated"));
       setMessage("Recorded successfully. Status " + result.status + ".");
-      setRevision(v => v + 1);
+      refresh();
     } catch {
       setError("The result could not be confirmed. Refresh before retrying.");
     } finally {
@@ -137,7 +146,7 @@ export default function ReportingCorrections({ home, record, queue = false }: {
       <div className="hr-actions">
         {record && <Link to="/hr?section=requests&type=reporting">All reporting requests</Link>}
         {queue && <Link to="/hr?section=inbox">My history and review tasks</Link>}
-        <button disabled={busy} onClick={() => { setError(""); setRevision(v => v + 1); }}>Refresh</button>
+        <button disabled={busy} onClick={() => { setError(""); refresh(); }}>Refresh</button>
       </div>
     </header>
     {message && <p role="status">{message}</p>}

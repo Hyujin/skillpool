@@ -1,3 +1,8 @@
+export const accountLabels: Record<string, string> = {
+  no_account: "No account linked", pending_activation: "Pending activation",
+  active: "Active account", inactive: "Inactive account",
+};
+
 export const employmentStatuses = {
   pre_employment: "Pre-employment", scheduled: "Scheduled commencement", active: "Active employment",
   separation_scheduled: "Separation scheduled", separated: "Separated",

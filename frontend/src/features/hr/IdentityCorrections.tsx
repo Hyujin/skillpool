@@ -1,6 +1,6 @@
 import { Status } from "../../components/Status";
 import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { authFetch } from "../../api/authFetch";
 import { OfficialNameFields } from "./OfficialIdentity";
 import ClassificationHistory, { type ClassificationPeriod } from "./ClassificationHistory";

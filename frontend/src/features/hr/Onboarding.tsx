@@ -1,4 +1,4 @@
-import { businessDate, businessLabel, employmentStatuses } from "./employmentPresentation";
+import { accountLabels, businessDate, businessLabel, employmentStatuses } from "./employmentPresentation";
 import { Status } from "../../components/Status";
 import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
 import { useEffect, useState } from "react";
@@ -28,10 +28,6 @@ const reasons = {
   account_conflict: "Account conflict",
   incomplete_details: "Incomplete details",
   other_policy: "Other policy reason",
-};
-export const accountLabels: Record<string, string> = {
-  no_account: "No account linked", pending_activation: "Pending activation",
-  active: "Active account", inactive: "Inactive account",
 };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

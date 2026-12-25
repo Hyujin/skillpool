@@ -331,7 +331,7 @@ especially when someone compares overlapping windows.
 
 ## Verification and documentation
 
-- Frontend: `npm test`, `npm run lint`, and `npm run build` from `frontend`.
+- For frontend commit and publication approval, follow the [complete frontend CI sequence](frontend/README.md) on the candidate revision.
 - Backend: use a fresh disposable PostgreSQL 17 container; see [TESTING.md](TESTING.md).
 - Visual review: `npm run screenshots` from `frontend`; see the
   [Playwright instructions](frontend/scripts/screenshots/README.md).

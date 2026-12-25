@@ -222,6 +222,10 @@ function HistoricalCorrectionForm({ entry, kind, path, version, departments, tit
 }) {
   const [department, setDepartment] = useState(String(entry.department_id ?? ""));
   const [title, setTitle] = useState(String(entry.job_title_id ?? ""));
+  const [unit, setUnit] = useState(String(entry.unit_id ?? ""));
+  const [unitPages, setUnitPages] = useState([0]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [initial, setInitial] = useState<Entry>();
   const [loading, setLoading] = useState(kind === "commencement" && !entry.initial_placement_missing);
   useEffect(() => {
@@ -249,10 +253,6 @@ function HistoricalCorrectionForm({ entry, kind, path, version, departments, tit
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [entry, kind, path]);
-  const [unit, setUnit] = useState(String(entry.unit_id ?? ""));
-  const [unitPages, setUnitPages] = useState([0]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const units = useResource<Page<Choice & { is_active: boolean }>>(
     department && (kind === "placement" || kind === "commencement" || kind === "initial-placement")
     ? `/hr/organization/units?department_id=${department}&limit=50&cursor=${unitPages.at(-1)}` : null);
