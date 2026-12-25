@@ -1,6 +1,8 @@
-**DRAFT — PENDING INDEPENDENT REVIEW AND APPROVAL**
+**Stage 11 closed for local development.** See the [accepted scope and limitations](STAGE11_UX_ACCEPTANCE.md). Earlier mission notes and policy proposals retain their historical context. Closure does not approve deferred proposals or certify production readiness.
 
 # Stage 11 HR requirements
+
+The [lifecycle traceability matrix](STAGE11_PHASE_2B6_ACCEPTANCE.md) covers implementation through 2B.6. The [decision register](STAGE11_BUSINESS_DECISIONS.md) records the approved scope of historical reporting changes and disclosure rules.
 
 ## Mission 2 implementation status
 
@@ -17,7 +19,7 @@ Stage 11 covers personnel records, onboarding, employment episodes, organization
 - Account provisioning inserts an inactive employee row and issues a digest-backed activation grant. Activation locks the account, consumes the grant and sets the password and activity independently of employment. Ordinary provisioning does not create employment. Synthetic provisioning can create employment, availability and skill records. [Account service](../backend/app/modules/auth/accounts.py) and [migration 013](../backend/migrations/013_account_activation.sql).
 - The code-defined registry grants active-account self-service, including baseline access for unknown active roles. Manager and administrator grants are explicit. HR has employee self-service and UI workspace entry; the shell has no HR business screens. [Registry](../backend/app/core/authorization.py), [identity helper](../frontend/src/appIdentity.ts), [HR workspace](../frontend/src/pages/HRWorkspace.tsx) and [authorization contract](AUTHORIZATION_ENDPOINTS.md).
 - The employee profile PATCH follows a self-service field schema. Profile storage also contains private legacy fields. Table presence alone does not establish a public read or write contract. [Profile API](../backend/app/modules/profile.py) and [migration 015](../backend/migrations/015_employee_self_service_profile.sql).
-- Migration 004 creates a one-row employment snapshot with nullable hire and reporting facts, departments, titles, availability and leave rows. Assignment confirmation checks an active account, ACTIVE employment and hire/date bounds. Recommendations and calendar consume employment facts under their own existing rules. Recurring PPR reads employment overlap and reporting-manager fallback; post-project review has assignment-specific provenance. [Workforce schema](../backend/migrations/004_workforce_schema.sql), [confirmation](../backend/app/modules/manager/assignments.py), [recommendations](../backend/app/modules/manager/recommendation_repository.py), [calendar](../backend/app/modules/manager/workforce_calendar.py) and [PPR service](../backend/app/modules/performance.py).
+- Migration 004 creates a one-row employment snapshot with nullable hire and reporting facts, departments, titles, availability and leave rows. Assignment confirmation checks an active account, ACTIVE employment and hire/date bounds. Recommendations and calendar consume employment facts under their own existing rules. Recurring PPR reads employment overlap and reporting-manager fallback; post-project review has assignment-specific provenance. [Workforce schema](../backend/migrations/004_workforce_schema.sql), [confirmation](../backend/app/modules/manager/assignments.py), [recommendations](../backend/app/modules/manager/recommendation_repository.py), [calendar](../backend/app/modules/manager/workforce_calendar.py) and [PPR service](../backend/app/modules/performance/).
 
 ## Field ownership and access proposal
 

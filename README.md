@@ -5,6 +5,12 @@
 SkillPool is an independent, non-commercial portfolio project built with FastAPI,
 SQLAlchemy, PostgreSQL 17, React, TypeScript, and Vite.
 
+The [local development database guide](docs/STAGE11_DEVELOPMENT.md) covers
+the current Stage 11 schema, operator access and test isolation.
+[Stage 11 is accepted and closed for local development](docs/STAGE11_UX_ACCEPTANCE.md).
+The [design system](docs/DESIGN_SYSTEM.md) is the authoritative frontend
+reference. Reuse its shared components and document the reason for any deviation.
+
 Employees maintain professional skills, certifications, and project experience.
 Managers plan projects and staffing requirements, compare deterministic workforce
 recommendations, and optionally request evidence-validated analysis from local
@@ -29,7 +35,7 @@ python -m venv backend/.venv
 2. Follow [Database provisioning](#database-provisioning) and
    [Initial access](#initial-access) for a fresh database. Use the upgrade
    procedure below for an existing database.
-3. From `backend`, run
+3. The Compose example uses the memory conversation store and skips optional 003. From `backend`, run
    `./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app`.
    Restart an existing backend started without reload after changing API schemas.
 4. From `frontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`.
@@ -55,9 +61,11 @@ its separately configured password. Passwords are not included in this repositor
 
 ## Database provisioning
 
+Before writes, verify the actual endpoint, database name, PostgreSQL system identifier and volume. The existing local `teyvatcore` is already at 033. Do not replay these migrations there.
+
 **Fresh database.** Start PostgreSQL 17 with an empty SkillPool database. Point
 the application's database settings and your `psql` connection at that same
-database. Use a migration role with the required DDL and temporary-table privileges. From `backend`, run `python init_db.py` to create the core ORM
+database. Use a migration role with the required DDL and temporary-table privileges. The Compose example uses the memory conversation store and skips optional 003. From `backend`, run `python init_db.py` to create the core ORM
 tables. The current ORM already creates `projects.version`, so skip 001 on
 this path. Then apply the following SQL files using `psql -v ON_ERROR_STOP=1`
 and the intended database connection:
@@ -92,6 +100,11 @@ and the intended database connection:
 | 026 | `backend/migrations/026_hr_official_identity.sql` | Adds append-only official legal-name revisions and verification evidence for HR personnel. Requires 017–018. Creates no identity records for existing personnel or accounts. |
 | 027 | `backend/migrations/027_hr_employee_numbers.sql` | Reserves existing legacy employee numbers case-insensitively and enables immutable HR numbers at first commencement. Apply after 026. Stops if existing legacy values collide case-insensitively. |
 | 028 | `backend/migrations/028_hr_identity_corrections.sql` | Adds version-bound employee legal-name requests and immutable decision history. Apply after 027. Existing personnel and account records are preserved. |
+| 029 | `backend/migrations/029_hr_classification_corrections.sql` | Adds audited corrections to employment classification history. |
+| 030 | `backend/migrations/030_hr_reporting_assignments.sql` | Adds dated reporting assignments and their end records. |
+| 031 | `backend/migrations/031_employment_access.sql` | Enforces employment eligibility and checks existing manager coverage. |
+| 032 | `backend/migrations/032_hr_classification_transitions.sql` | Adds independently reviewed classification transitions. |
+| 033 | `backend/migrations/033_hr_reporting_corrections.sql` | Adds historical reporting corrections and downstream manual reviews. This is the accepted local baseline. |
 
 For a fresh Compose database, run the following from the repository root.
 Use a separate disposable PostgreSQL service and explicit connection settings
@@ -157,8 +170,9 @@ for isolated demo data.
 
 Follow [Account administration](docs/ACCOUNT_ADMINISTRATION.md#local-administrator-initialization)
 to bootstrap the initial local administrator against the exact database name.
-Sign in, create an employee, privately deliver the activation code, and use
-**Activate your account** before signing in as that employee. Employee
+On the 033 schema, creating the initial technical administrator requires explicit operator approval and `SKILLPOOL_BOOTSTRAP_TECHNICAL=1` for the bootstrap process.
+
+For workforce onboarding, follow the [HR guide](docs/STAGE11_HR_USER_GUIDE.md) and [Administrator guide](docs/STAGE11_ADMINISTRATOR_GUIDE.md). Deliver activation codes privately. Activation alone does not grant application access. The account must be active and employment must qualify on the sign-in date. Employee
 self-service includes profile editing, skills, certifications and project
 experience. Managers can staff owned projects and use capacity and analytics.
 Performance supports individual and overall project reviews with separate

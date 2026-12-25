@@ -1,6 +1,14 @@
 # Stage 11 HR architecture and API contract
 
-This document distinguishes deployed behavior from historical design proposals. See the [implementation plan](STAGE11_HR_IMPLEMENTATION_PLAN.md) for current mission scope and rollout dependencies.
+## Historical reporting from migration 033
+
+The original 030 assignment remains authoritative outside corrected intervals. The hr_approved_reporting_corrections view joins immutable requests to approvals. The hr_effective_reporting view splits the timeline at correction boundaries for historical graph validation and period-end authority resolution. New PPR decisions can trace the correction. Existing decisions retain their stored authority.
+
+GET /reporting-corrections returns history, notices and review tasks. Scoped HR may supply record_id. GET /reporting-corrections/notifications supplies workspace summaries. POST /reporting-corrections records a request. POST /reporting-corrections/{request_id}/decision records a withdrawal or independent decision. POST /reporting-corrections/reviews/{review_id}/outcome records one manual disposition. Approval and linked tasks commit together. On conflict reload the current version and inspect the timeline before resubmitting.
+
+The shell uses the capability advertised by auth and refreshes notices on navigation and focus. The ledgers supply private notifications without a delivery worker. See the [decision register](STAGE11_BUSINESS_DECISIONS.md).
+
+This document distinguishes implemented behavior from historical design proposals. See the [implementation plan](STAGE11_HR_IMPLEMENTATION_PLAN.md) for current mission scope and rollout dependencies.
 
 ## Mission 2 implementation status
 
@@ -28,17 +36,17 @@ erDiagram
   HR_PERSONNEL ||--o| HR_EMPLOYMENT_RECONCILIATIONS : confirms
 ```
 
-### Deployed employment authority
+### Implemented employment authority
 
 Verified account linkage establishes identity. Staffing and Performance continue to apply their existing legacy eligibility rules after linkage until scoped HR explicitly confirms employment reconciliation through `POST /hr/personnel/{record_id}/employment/reconcile`. The confirmation checks the linked account, verified employment episode, authorized department scope, and expected employment version. It records the actor, timestamp, and reviewed employment version in immutable history and increments the version in the same transaction.
 
 After reconciliation, the shared employment-authority resolver evaluates applicable HR episodes directly. Staffing and new PPR eligibility use those episode dates. Business dates follow `Asia/Manila`. Episodes are half-open, so the effective separation date is the first day outside the episode. Separation and gaps before rehire never fall back to legacy eligibility. Rehire creates a new episode under the same personnel and account identity. Previously recorded staffing assignments and evaluation outcomes remain intact.
 
-**Superseded proposal:** publishing a compatibility snapshot to `employee_employment`, triggering effective-date changes through a publication action, and limiting the initial rollout to effective-today writes. The deployed resolver reads HR dates directly and leaves legacy employment snapshots in place.
+**Superseded proposal:** publishing a compatibility snapshot to `employee_employment`, triggering effective-date changes through a publication action, and limiting the initial rollout to effective-today writes. The implemented resolver reads HR dates directly and leaves legacy employment snapshots in place.
 
 ## Historical relational design proposal
 
-This section preserves the original proposal for context. Use the versioned migrations and implementation plan for the deployed schema.
+This section preserves the original proposal for context. Use the versioned migrations and implementation plan for the implemented schema.
 
 IDs are generated bigint except FKs to current integer employee and directory IDs. `actor_id` targets `employees.id`. All fields are required unless marked nullable. Operational tables carry `version bigint` and `updated_at timestamptz` on mutable rows. References restrict deletion. No hard-delete API; regulated disposal requires separate controlled policy.
 
@@ -59,7 +67,7 @@ Reconciliation starts with a read-only inventory and explicitly approved mapping
 
 ## Historical FastAPI contract proposal
 
-Current routers are registered in [main.py](../backend/app/main.py). This table preserves the original design proposal, including routes and permission names that differ from the deployed API. Use the HR package for the current route definitions. Proposed `self` operations resolve from authenticated identity.
+Current routers are registered in [main.py](../backend/app/main.py). This table preserves the original design proposal, including routes and permission names that differ from the implemented API. Use the HR package for the current route definitions. Proposed `self` operations resolve from authenticated identity.
 
 | Method and route | Grant and scope | Request → response / key checks |
 |---|---|---|
@@ -82,7 +90,7 @@ Use existing bearer/session dependencies. Return 401 under existing authenticati
 
 ## Historical integration ownership proposal
 
-The categories below reflect initial planning. The deployed authority boundary is described above.
+The categories below reflect initial planning. The implemented authority boundary is described above.
 
 | Classification | Impact |
 |---|---|

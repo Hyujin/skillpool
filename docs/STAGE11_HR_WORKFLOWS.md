@@ -1,6 +1,12 @@
-**DRAFT — PENDING INDEPENDENT REVIEW AND APPROVAL**
+**Stage 11 closed for local development.** See the [accepted scope and limitations](STAGE11_UX_ACCEPTANCE.md). Earlier mission notes and policy proposals retain their historical context. Closure does not approve deferred proposals or certify production readiness.
 
 # Stage 11 HR workflows
+
+Use the [workspace guide](STAGE11_HR_USER_GUIDE.md) for onboarding, changes, corrections and approvals. The [consolidation audit](STAGE11_HR_CONSOLIDATION.md) documents scope, navigation and verification.
+
+## Correcting a past reporting relationship
+
+From reporting history select the original assignment, enter the proposed manager's work email, first and last affected days, reason and any evidence reference. The requester can withdraw an undecided request. Independent HR reviews the version and decides. A stale request requires fresh review of the source history. Approval updates historical lookups. Authorized reviewers open the workspace notice, inspect the linked workflow and record a disposition. Any change to the underlying workflow requires its own ordinary authorization. See the [decision register](STAGE11_BUSINESS_DECISIONS.md).
 
 ## Mission 2 implementation status
 

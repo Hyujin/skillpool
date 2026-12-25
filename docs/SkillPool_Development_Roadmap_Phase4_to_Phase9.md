@@ -58,12 +58,13 @@ See [Stage 10 performance evaluations](PERFORMANCE_EVALUATIONS.md) for the
 workflow, reviewer authorities, manager reviews, fiscal and legacy periods, and
 scoring rules.
 
-## Stages 11–14 — HR Workspace
+## Stage 11 — HR Foundation & Employee Lifecycle
 
-Planned stages cover HR Foundation & Employee Lifecycle, HR Operations &
-Employee Services, Compensation, Benefits & Payroll Readiness, and Strategic
-HR Management & Workforce Intelligence. See the [HR Workspace roadmap](HR_WORKSPACE_ROADMAP.md)
-for scope, dependencies, workflows and acceptance gates.
+**Approved and closed for local development on December 25, 2026.** The product owner accepted the authorized lifecycle work through migration 033 and the consolidated experience across workspaces. See the [final matrix](STAGE11_UX_ACCEPTANCE.md), [implementation record](STAGE11_HR_IMPLEMENTATION_PLAN.md) and [authoritative design system](DESIGN_SYSTEM.md). This decision covers local development only.
+
+## Stages 12–14 — Future HR scope
+
+HR operations and employee services, compensation and payroll readiness, and strategic workforce intelligence remain roadmap proposals. The [HR Workspace roadmap](HR_WORKSPACE_ROADMAP.md) records their original scope and dependencies. Stage 12 has not started.
 
 ## Future Roadmap Items
 

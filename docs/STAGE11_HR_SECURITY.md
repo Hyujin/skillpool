@@ -1,6 +1,10 @@
-**DRAFT — PENDING INDEPENDENT REVIEW AND APPROVAL**
+**Stage 11 closed for local development.** See the [accepted scope and limitations](STAGE11_UX_ACCEPTANCE.md). Earlier mission notes and policy proposals retain their historical context. Closure does not approve deferred proposals or certify production readiness.
 
 # Stage 11 HR security and privacy assessment
+
+## Phase 2B.6
+
+Reporting decisions recheck scope, conflicts of interest and record version under transaction locks. An administrator role alone grants no HR decision power. Both affected managers receive redacted decisions even if their roles change. Task visibility follows project ownership or PPR permissions. Task resolution records a separate outcome and grants no access to HR evidence. See [recipient rules](STAGE11_BUSINESS_DECISIONS.md).
 
 ## Mission 2 implementation status
 
@@ -59,6 +63,6 @@ Audit create, identity link, correction request and decision, verification, empl
 
 ## Existing risks to carry forward
 
-- **High design risk — false staffing or PPR facts.** The existing employment row supports only one date span and current reporting manager. Replacing history or treating unknown dates as verified could change eligibility. Keep episode adoption separate from historical PPR behavior and test projection boundaries. [Existing schema](../backend/migrations/004_workforce_schema.sql), [PPR service](../backend/app/modules/performance.py).
+- **High design risk — false staffing or PPR facts.** The existing employment row supports only one date span and current reporting manager. Replacing history or treating unknown dates as verified could change eligibility. Keep episode adoption separate from historical PPR behavior and test projection boundaries. [Existing schema](../backend/migrations/004_workforce_schema.sql), [PPR service](../backend/app/modules/performance/).
 - **Medium existing exposure surface — account activation credentials.** Provisioning deliberately returns a usable credential to an authorized administrator. Expiry and digest storage mitigate replay/storage risk; adding HR handoff payloads, logs or a second report would widen exposure. No new defect confirmed from this design review. [Provisioning](../backend/app/modules/auth/accounts.py).
 - **Medium compatibility risk — active unknown roles retain current baseline.** Keep legacy behavior intact and grant no new HR API permission to unknown roles. Default-deny remains a separate decision. [Registry](../backend/app/core/authorization.py).

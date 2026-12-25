@@ -1,10 +1,8 @@
 # SkillPool HR Workspace roadmap
 
-Stages 11–14 are planned. This is the implementation reference for independent
-review, following the [existing Stage 4–10 roadmap](SkillPool_Development_Roadmap_Phase4_to_Phase9.md).
-The baseline below describes repository source at `c1fb8d1`. It does not
-assert which optional or legacy objects exist in a particular installation.
-Approve this roadmap and resolve the Stage 11 decisions before implementation.
+**Stage 11 is approved and closed for local development as of December 25, 2026.** The [overall roadmap](SkillPool_Development_Roadmap_Phase4_to_Phase9.md), [final acceptance matrix](STAGE11_UX_ACCEPTANCE.md) and [decision register](STAGE11_BUSINESS_DECISIONS.md) govern the delivered scope. Use the [design system](DESIGN_SYSTEM.md) for frontend changes. Stages 12–14 remain future proposals.
+
+The original capability assessment below describes source at `c1fb8d1`. It preserves planning context. Proposals outside the authorized scope remain deferred.
 
 ## Existing capability and gap matrix
 
@@ -12,7 +10,7 @@ Approve this roadmap and resolve the Stage 11 decisions before implementation.
 | --- | --- | --- | --- | --- |
 | Identity, access and activation | **Implemented.** `employees.id` connects records and JWT identity. The same row currently stores email, password hash, role and account activity. Administration provisions pending accounts and issues activation codes. Roles are employee, manager and admin. [Employee model](../backend/app/shared/models.py) · [Account service](../backend/app/modules/auth/accounts.py) | Make provisioning attach to an existing HR-created identity through a controlled, retry-safe handoff. Introduce scoped HR permissions. | 11 | Existing identity, Administration, activation |
 | Personal profile and personnel data | **Implemented for self-service.** The profile API has a write allowlist and can change the account display name. Migration 015 extends `employee_profiles`. Official personnel data and statutory identifiers have no HR workspace. [Profile API](../backend/app/modules/profile.py) · [Migration 015](../backend/migrations/015_employee_self_service_profile.sql) | Define official name and field ownership alongside current self-service. Establish restricted identifier collection and later compensation-domain access. | 11, 13 | Identity, privacy, existing profile contract |
-| Employment and organization | **Partial.** Migration 004 supplies `employee_employment`, employee number, dates, status, employment type, reporting manager, department, job title and grade references. Migration 002 supplies offices. Staffing and PPR read employment. Controlled synthetic import can populate some facts. [Migration 004](../backend/migrations/004_workforce_schema.sql) · [Migration 002](../backend/migrations/002_manager_requirement_projections.sql) · [PPR](../backend/app/modules/performance.py) | Add official master-data stewardship, position and classification policy, effective-dated changes, approvals, separation, and headcount. | 11 | Existing organization references, staffing and reviewer fallback |
+| Employment and organization | **Partial.** Migration 004 supplies `employee_employment`, employee number, dates, status, employment type, reporting manager, department, job title and grade references. Migration 002 supplies offices. Staffing and PPR read employment. Controlled synthetic import can populate some facts. [Migration 004](../backend/migrations/004_workforce_schema.sql) · [Migration 002](../backend/migrations/002_manager_requirement_projections.sql) · [PPR](../backend/app/modules/performance/) | Add official master-data stewardship, position and classification policy, effective-dated changes, approvals, separation, and headcount. | 11 | Existing organization references, staffing and reviewer fallback |
 | Leave | **Partial.** Numbered schema includes leave types and requests, including pending, approved, rejected and canceled states. Staffing and calendar consume leave. The dashboard shows a placeholder. Balances and approval tables appear in the disposable fixture, which does not establish a production workflow. [Migration 004](../backend/migrations/004_workforce_schema.sql) · [Capacity consumer](../backend/app/modules/manager/workforce_calendar.py) · [Dashboard](../frontend/src/pages/Dashboard.tsx) · [Fixture schema](../backend/dev_seed/verification_schema.sql) | Extend existing requests with configurable policy, accrual, balances, approval authority and reconciliation. | 12 | Stage 11 organization and approver scope, staffing availability |
 | Attendance, schedules and employee services | **Schema evidence or planned.** Attendance structures exist in the fixture. The registered application routers do not expose an attendance, leave-management, overtime or generic HR service workflow. [Fixture schema](../backend/dev_seed/verification_schema.sql) · [Router registration](../backend/app/main.py) | Add schedules, holidays, attendance and corrections, overtime, employee requests, notifications and approval history. | 12 | Stage 11 identity and reporting hierarchy, Stage 12 policy |
 | Employee documents and 201 files | **Partial.** Employee-scoped uploads and downloads exist. They do not provide official personnel document custody or HR case access. [File handlers](../backend/app/modules/files/router.py) | Reuse suitable storage controls and add separate custody, access, retention and audit for HR records. | 12 | Stage 11 scope, private storage and lifecycle |
@@ -203,7 +201,7 @@ concurrent decisions, stale requests, rollback and audit preservation where
 applicable. Keep existing employee, manager, Administration and PPR workflows
 in the regression gate.
 
-## Decisions required before Stage 11
+## Original Stage 11 planning questions
 
 1. Which HR roles and organization scopes may read, write, approve or export
    each personnel field, and who can grant those permissions or act as delegate?

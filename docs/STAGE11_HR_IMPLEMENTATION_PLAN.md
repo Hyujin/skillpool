@@ -1,12 +1,78 @@
-**DRAFT — PENDING INDEPENDENT REVIEW AND APPROVAL**
-
 # Stage 11 implementation and acceptance plan
+
+**Closed for local development on December 25, 2026.** The product owner accepted the authorized HR foundation, employment lifecycle through migration 033, Administrator integration, historical reporting corrections, shared dialogs, semantic statuses and cross-workspace visual harmonization.
+
+The [final acceptance matrix](STAGE11_UX_ACCEPTANCE.md) supersedes earlier open gates for local development. The [design system](DESIGN_SYSTEM.md) governs future frontend work. The [development guide](STAGE11_DEVELOPMENT.md) governs local database use. The mission notes below preserve earlier constraints and verification milestones. Unimplemented proposals remain outside this acceptance. No production, Git or Stage 12 authorization follows from closure.
+
+## Targeted employment lifecycle completion
+
+### Phase 2B.6 historical reporting and acceptance
+
+The [decision register](STAGE11_BUSINESS_DECISIONS.md) supersedes the 2B.5 reporting deferral. Apply 033 only after 032 in a separately authorized rollout. Verify the four empty ledgers and compare effective assignments to the original timeline before enabling requests. The [acceptance matrix](STAGE11_PHASE_2B6_ACCEPTANCE.md) records verification and remaining release gates. Earlier mission notes below describe their original milestones.
+
+### Phase 2B.4 employment-based access
+
+Migration 031 activates the shared login and authenticated-request decision in
+`employment_authority.py` and `skillpool_account_access(integer,date)`. The
+business date uses Asia/Manila. Employment intervals include commencement and
+exclude separation. Account activity and existing role permissions remain
+independent requirements for every role, including HR and Administrator.
+Credentials can be activated before commencement without granting workspace access.
+
+When HR episodes exist, they take precedence over legacy dates even before
+staffing reconciliation. A historical episode alone grants no access. Without
+episodes, a dated ACTIVE or ON_LEAVE legacy employment record can establish
+access under Decision B. Existing staffing restrictions still apply. A linked
+prospect without qualifying employment is ineligible. An account with neither
+workforce evidence nor explicit technical authorization is unclassified and
+blocked. No accounts are automatically exempted.
+
+Administrators inspect `GET /administration/accounts/{id}/employment-access`.
+An independent administrator can POST to `/reactivation` or
+`/technical-authorization` under the same account path with confirmation and a
+reason. Reactivation checks the current episode, employment version, verified
+identity, activated credentials and explicit consent to restore disabled activity.
+The grant is append-only and valid only for that episode. Earlier tokens cannot
+resume a reactivated session. Technical authorization is restricted to reviewed
+non-workforce accounts. The existing first-admin bootstrap additionally requires
+`SKILLPOOL_BOOTSTRAP_TECHNICAL=1` for an empty installation.
+
+Before separation, scoped HR can inspect `/{episode_id}/separation-dependencies`
+under the personnel employment endpoint and record a prospective end or
+withdrawal at `/{episode_id}/reporting/{assignment_id}/end`. Prior evidence
+remains available. Explicitly ended relationships prevent legacy reviewer fallback.
+
+#### Rollout prerequisites
+
+1. Inventory accounts without qualifying employment, current rehires, disabled
+   accounts and reporting intervals that extend into a manager's separation.
+   Verify an eligible administrator will remain available. Resolve unknown
+   identities through independent review. Preserve legacy records.
+2. Back up the target and rehearse recovery. Obtain separate target authorization.
+   Apply 029, 030 and 031 in order after 028. Migration 031 is transactional
+   one-time DDL. Duplicate execution is rejected. Incompatible reporting intervals
+   abort the transaction. Investigate the data before retrying.
+3. Coordinate the application cutover with the schema change. Before 031, the
+   application retains prior access behavior. Verify login, expired employment
+   sessions, rehire grants and manager dependencies before allowing traffic.
+   If acceptance fails, restrict traffic and reconcile against the backup in a
+   separate environment. An older application can bypass the new access checks.
+
+Phase 2B.3 adds migration 030 after 029. Reporting assignments are immutable, effective-dated records attached to a linked employee's employment episode. Scoped HR records a reason and the reviewed employment version. Effective dates must be prospective and follow the last recorded assignment. The manager must hold an active manager account, have qualifying employment for the entire assignment interval, and be within the HR actor's organizational scope. HR also needs scope over the subject episode and previous manager's recorded department. The schema derives exclusive end dates from the next assignment or episode end. Employment and reporting mutations serialize on a transaction advisory lock, and database guards reject overlapping cycle paths and changes to employment boundaries that would invalidate reporting records. Complete an appropriate prospective reassignment before separating a manager whose reports would otherwise lose coverage.
+
+Individual PPR resolution uses the evaluation period end date. An eligible explicit designation takes precedence, followed by the effective official HR manager. An invalid explicit designation can fall through to a valid official HR assignment. When no official assignment applies, existing designation failure and manager-track legacy restrictions remain in force. A recorded but ineligible official manager blocks legacy fallback. Project-specific reviewer authority and stored evaluation reviewer identities remain governed by existing PPR rules. No legacy reporting data is backfilled. From 033, new lookups include independently approved corrections.
+
+Migration 029 extends the existing historical correction workflow with employment episode classification. The versioned classification correction requires current personnel scope and write access to all departments in the episode's current and audited placement history. It records the original and corrected episode, actor, reason, timestamp, and reviewed version in the existing immutable correction history. The database requires the matching audit entry in the same transaction. The correction updates classification only. Effective dates, placements, account linkage, employee numbers, project assignments, and PPR evidence retain their existing rules.
+
+The Employment page offers classification correction when the API reports migration 029 is available and marks future placements in history using the API's business date. Deploy the migration through the normal versioned process after separate target authorization. The schema change preserves existing records and performs no backfill.
 
 ## Official record self-view and employee correction requests
 
 Migration 028 adds requests linked to the authenticated employee, HR personnel record, and reviewed legal-name revision. The Employee workspace shows only the approved self-view fields from the linked HR record. A legacy account receives an empty state. HR can review within current and intake department scope using existing personnel grants. One request may be pending per person. Approval requires the same legal-name revision, rejects the subject as reviewer, and commits the legal-name revision, verification invalidation and decision together. A stale request can be rejected and replaced. Account identity, employee numbers and employment authority are independent of this workflow.
 
 ## New-hire official identity
+
+Phase 2B.2 requires a verified current official legal identity revision before commencement or same-identity rehire. The employment service checks the latest evidence under the personnel row lock shared by identity mutations, before creating an episode, placement, employee-number claim or lifecycle event. The employment summary exposes prerequisite status without returning identity values; detailed failure status remains subject to intake scope. A blocked start returns HTTP 409 with code `official_identity_verification_required`. Existing employment history is unaffected. The prerequisite depends on migration 026 and introduces no new schema.
 
 Migration 026 adds append-only legal-name revisions and verification decisions to existing HR personnel. It creates no personnel, identity, or verification rows. Intake may include `official_identity`. The scoped `/hr/personnel/{record_id}/official-identity` endpoint reads current facts and paginated revisions and accepts versioned corrections. Its `/verification` subroute records an outcome for the reviewed revision. Reads require current and intake department scope. Writes recheck both grants and forbid self-editing.
 
