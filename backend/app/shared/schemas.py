@@ -29,6 +29,7 @@ class EmployeeResponse(BaseModel):
     """Return employee information without exposing password hashes."""
 
     model_config = ConfigDict(from_attributes=True)
+    reporting_corrections_available: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
     id: int
     email: EmailStr

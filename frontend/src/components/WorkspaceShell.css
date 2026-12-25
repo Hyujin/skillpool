@@ -1,6 +1,6 @@
 .workspace-shell {
   --workspace-gutter: clamp(16px, 2.4vw, 36px);
-  --workspace-max: 90rem;
+  --workspace-max: var(--width-workspace);
   --workspace-sidebar-width: 15rem;
   display: grid;
   grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
@@ -9,7 +9,7 @@
   min-width: 0;
   color: var(--text);
   background: var(--canvas);
-  font: 14px/1.5 var(--font-interface);
+  font: var(--type-body)/var(--leading-body) var(--font-interface);
 }
 .workspace-shell[data-collapsed="true"] { --workspace-sidebar-width: 4.5rem; }
 .workspace-sidebar {
@@ -67,13 +67,13 @@ button.workspace-sidebar-brand { cursor: pointer; }
 .workspace-topbar-inner, .workspace-content {
   width: 100%; max-width: var(--workspace-max); margin-inline: auto;
 }
-.workspace-topbar-inner { display: flex; align-items: center; min-height: 60px; gap: 12px; padding: 8px var(--workspace-gutter); }
+.workspace-topbar-inner { display: flex; flex-wrap: wrap; align-items: center; min-height: 60px; gap: 12px; padding: 8px var(--workspace-gutter); }
 .workspace-current { margin-inline-end: auto; font-weight: 650; }
 .workspace-topbar-inner > button, .workspace-drawer-close {
   display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 7px;
   border: 1px solid var(--border-control); border-radius: 7px; background: var(--surface); color: var(--text); cursor: pointer;
 }
-.workspace-shell :is(a, button):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.workspace-shell :is(a, button):focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
 .workspace-mobile-toggle, .workspace-drawer-close { display: none !important; }
 .workspace-content :is(.employee-content, .manager-content, .account-administration) { padding-inline: var(--workspace-gutter); }
 
@@ -103,4 +103,68 @@ button.workspace-sidebar-brand { cursor: pointer; }
   }
   .workspace-shell[data-drawer="true"] .workspace-body { pointer-events: none; }
   body:has(.workspace-shell[data-drawer="true"]) { overflow: hidden; }
+}
+
+/* Common workspace typography, navigation and control defaults. */
+.workspace-shell .visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.workspace-body :where(a:any-link) {
+  color: var(--blue-link);
+  text-underline-offset: .18em;
+  text-decoration-thickness: 1px;
+}
+.workspace-shell a:hover { text-decoration-thickness: 2px; }
+.workspace-shell :where(input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: var(--focus-ring); outline-offset: var(--focus-gap);
+}
+.workspace-shell .workspace-sidebar :focus-visible { outline-color: var(--navigation-focus); }
+.workspace-current { font-size: var(--type-body); }
+.workspace-content :is(.employee-content, .manager-content, .account-administration, .hr-foundation) {
+  padding-block: var(--page-padding) var(--space-6);
+}
+.workspace-content :is(.employee-view-heading, .manager-intro) { margin-block: 0 var(--space-5); }
+.workspace-content :is(.employee-view-heading h1, .manager-intro h1, .account-administration h1, .hr-heading h2) {
+  font: var(--weight-title) var(--type-page)/var(--leading-title) var(--font-interface);
+  margin: 0; letter-spacing: -.02em; color: var(--text);
+}
+.workspace-content :is(.employee-view-heading, .manager-intro, .hr-heading, .account-administration > header) p {
+  font: var(--type-body)/var(--leading-body) var(--font-interface);
+  margin: var(--space-1) 0 0; color: var(--text-muted);
+}
+.workspace-content :is(.employee-portal .dashboard-panel, .manager-panel, .account-panel, .hr-panel) {
+  padding: var(--panel-padding);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.workspace-content :is(.dashboard-section-header h2, .manager-section-title h2, .account-panel h2, .hr-panel h3) {
+  font: var(--weight-title) var(--type-section)/var(--leading-title) var(--font-interface);
+}
+.workspace-content :where(.manager-filters, .account-toolbar, .hr-actions, .hr-fields, .personal-details) label {
+  font-size: var(--type-label); font-weight: var(--weight-label);
+}
+.workspace-content :is(.manager-filters, .account-toolbar, .hr-actions, .hr-fields, .personal-details)
+  :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  min-height: var(--control-height); border-radius: var(--radius-control);
+  font: var(--type-body)/var(--leading-body) var(--font-interface);
+  color: var(--text); background: var(--surface); border-color: var(--border-control);
+}
+.workspace-content :is(.hr-actions, .manager-intro, .account-toolbar, .account-pagination, .manager-project footer, .action-footer) button {
+  min-height: var(--control-height); border-radius: var(--radius-control);
+  font: var(--weight-label) var(--type-label)/1.4 var(--font-interface);
+}
+.workspace-content :is(.account-table, .hr-panel, .manager-panel, .dashboard-panel) [role="alert"] {
+  color: var(--danger-text); overflow-wrap: anywhere;
+}
+.workspace-content button:disabled { cursor: not-allowed; }
+.workspace-content .action-dialog .action-footer button[data-destructive] {
+  color: var(--status-danger); background: var(--status-danger-surface); border-color: currentColor;
+}
+.workspace-content .action-dialog .action-footer button[data-destructive]:enabled:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .workspace-shell { --control-height: 2.75rem; }
+  .workspace-topbar-inner { column-gap: var(--space-2); }
+  .workspace-current { font-size: var(--type-label); }
 }

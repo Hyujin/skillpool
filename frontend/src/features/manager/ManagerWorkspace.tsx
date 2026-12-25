@@ -121,7 +121,7 @@ export default function ManagerWorkspace({ employee, onLogout }: { employee: Emp
         <p><span className="manager-context-label">Projects</span><span aria-hidden="true"> / </span>Project workspace</p>
         <button type="button" disabled={editor.saving || loading} onClick={create}>+ Create project</button>
       </div> : <>
-      <section className="manager-intro"><div><p className="manager-eyebrow">PROJECT PLANNING</p><h1>Your next team starts here.</h1>
+      <section className="manager-intro"><div><h1>Project planning</h1>
         <p>Welcome, {employee.full_name}. Define your projects and the people you need to deliver them.</p></div>
         <button className="manager-primary" disabled={editor.saving || loading || (!!loadError && projects.length === 0)} onClick={create}>+ Create project</button></section>
       <section className="manager-stats" aria-label="Project overview">{[["My projects", projects.length], ["In planning", projects.filter(p => p.status === "Planning").length],

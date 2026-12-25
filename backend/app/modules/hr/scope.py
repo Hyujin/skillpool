@@ -67,8 +67,9 @@ def department(enabled):
     return "coalesce(placement.department_id,p.department_id)" if enabled else "p.department_id"
 
 
-def episode_visibility(enabled):
+def episode_visibility(enabled, *, use_personnel_alias=False):
+    intake = "p.department_id" if use_personnel_alias else ":intake"
     return f"""({VISIBLE_EPISODE}) AND (
         EXISTS (SELECT 1 FROM hr_employment_placements own WHERE own.episode_id=e.id)
-        OR :intake IN ({SCOPED})
+        OR {intake} IN ({SCOPED})
     )""" if enabled else "true"

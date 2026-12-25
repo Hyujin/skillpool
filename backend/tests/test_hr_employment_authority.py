@@ -16,14 +16,15 @@ from app.modules.hr import scope as hr_scope
 from app.modules.employment_authority import EmploymentAuthority
 from app.modules.hr.scope import today
 from app.modules.manager.invitations import search_employees
-from tests.test_hr_employment import path, payload
+from tests.test_hr_employment import path, payload, seed_verified_identity
 from tests.test_hr_onboarding import account, onboarding_database
 
 
 def test_concurrent_employment_reconciliation(onboarding_database, monkeypatch):
     engine, migration = onboarding_database
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
-        for name in ("018_hr_onboarding.sql", "019_hr_employment_lifecycle.sql", "021_hr_employment_authority.sql"):
+        for name in ("018_hr_onboarding.sql", "019_hr_employment_lifecycle.sql", "021_hr_employment_authority.sql",
+                     "026_hr_official_identity.sql", "027_hr_employee_numbers.sql"):
             db.exec_driver_sql(migration.with_name(name).read_text(encoding="utf-8"),
                                execution_options={"no_parameters": True})
 
@@ -49,6 +50,7 @@ def test_concurrent_employment_reconciliation(onboarding_database, monkeypatch):
             INSERT INTO hr_personnel(department_id,intake_reference,employee_id)
             VALUES (:department,'LEGACY-AUTH',:employee) RETURNING id
         """), {"department": department, "employee": employee})
+        seed_verified_identity(db, pid, hr)
         day = today(db)
 
     url = path(pid)

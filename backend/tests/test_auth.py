@@ -1,6 +1,7 @@
 # [START] DAY6-STEP52: Authentication API tests
 
 import pytest
+from sqlalchemy import text
 
 
 TEST_EMPLOYEE = {
@@ -77,6 +78,20 @@ def test_get_authenticated_profile(client, registered_employee):
     assert response.status_code == 200, response.text
     assert response.json()["email"] == TEST_EMPLOYEE["email"]
 # [END] AUTH-TEST-004
+
+
+@pytest.mark.parametrize("invalid", ["fixture@local.invalid", "bad-address"])
+def test_bad_stored_email_is_a_private_profile_conflict(client, registered_employee, db_session, invalid):
+    credentials = {key: TEST_EMPLOYEE[key] for key in ("email", "password")}
+    token = client.post("/auth/login", json=credentials).json()["access_token"]
+    db_session.execute(text("UPDATE employees SET email=:bad WHERE email=:email"),
+                       {"bad": invalid, "email": credentials["email"]})
+    db_session.expire_all()
+    result = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert result.status_code == 409
+    assert "administrator" in result.json()["detail"]
+    assert invalid not in result.text
+    assert client.post("/auth/login", json={**credentials, "email": invalid}).status_code == 422
 
 
 # [START] AUTH-TEST-005: Missing authentication token

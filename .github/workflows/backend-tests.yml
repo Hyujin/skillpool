@@ -59,7 +59,7 @@ jobs:
           python -m pip install -r backend/requirements.txt
 
       - name: Initialize PostgreSQL test schema
-        run: python -m tests.bootstrap_database
+        run: python -m tests.bootstrap_database --through 030
 
       - name: Run backend tests
         run: python -m pytest -q --junitxml=test-results/backend.xml
@@ -67,7 +67,12 @@ jobs:
       - name: Run HR concurrency regressions
         env:
           TEST_DISPOSABLE_POSTGRES: "1"
-        run: python -m pytest -q tests/test_hr_employment.py tests/test_hr_intake_reference.py tests/test_hr_employment_authority.py tests/test_hr_project_offboarding.py -k concurrent --junitxml=test-results/hr-concurrency.xml
+        run: python -m pytest -q tests/test_hr_employment.py tests/test_hr_intake_reference.py tests/test_hr_employment_authority.py tests/test_hr_project_offboarding.py tests/test_hr_reporting.py -k concurrent --junitxml=test-results/hr-concurrency.xml
+
+      - name: Run employment access and classification acceptance
+        env:
+          TEST_DISPOSABLE_POSTGRES: "1"
+        run: python -m pytest -q tests/test_employment_access.py tests/test_hr_classification_transitions.py tests/test_hr_reporting_corrections.py --junitxml=test-results/employment-access.xml
 
       - name: Upload backend test results
         if: always()

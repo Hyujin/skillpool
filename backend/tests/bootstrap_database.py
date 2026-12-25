@@ -1,6 +1,7 @@
 """Initialize the schema for a fresh PostgreSQL backend test service."""
 
 import os
+import argparse
 from pathlib import Path
 
 from sqlalchemy import inspect, text
@@ -12,7 +13,7 @@ MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 ORM_BASELINE_MIGRATION = "001_project_version.sql"
 
 
-def bootstrap():
+def bootstrap(through=None):
     url = test_engine.url
     if (not os.environ.get("TEST_POSTGRES_PORT") or url.host != "127.0.0.1"
             or url.database != "teyvatcore_test" or url.port == 5432):
@@ -30,6 +31,8 @@ def bootstrap():
     print(f"{ORM_BASELINE_MIGRATION} included in the ORM baseline")
     with test_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         for migration in sorted(MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql")):
+            if through is not None and int(migration.name[:3])>through:
+                continue
             if migration.name == ORM_BASELINE_MIGRATION:
                 continue
             connection.exec_driver_sql(migration.read_text(encoding="utf-8"),
@@ -38,7 +41,10 @@ def bootstrap():
 
 
 if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--through",type=int,help="Explicit migration boundary for backward compatibility tests.")
+    args=parser.parse_args()
     try:
-        bootstrap()
+        bootstrap(args.through)
     finally:
         test_engine.dispose()

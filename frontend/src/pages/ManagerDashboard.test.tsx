@@ -109,19 +109,19 @@ describe("Manager project workspace", () => {
 
   it("creates a brief with skill, staffing, and critical-period requirements", async () => {
     mockReads([]);
-    const { user } = renderDashboard();
+    renderDashboard();
     await loaded();
-    await user.click(screen.getByRole("button", { name: "+ Create project" }));
-    await user.type(screen.getByLabelText("Project name"), "New delivery");
+    fireEvent.click(screen.getByRole("button", { name: "+ Create project" }));
+    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "New delivery" } });
     dates();
-    await user.selectOptions(screen.getByLabelText("Work arrangement"), "Hybrid");
-    await user.type(screen.getByLabelText("Location (required)"), "Manila");
+    fireEvent.change(screen.getByLabelText("Work arrangement"), { target: { value: "Hybrid" } });
+    fireEvent.change(screen.getByLabelText("Location (required)"), { target: { value: "Manila" } });
     fireEvent.click(screen.getByRole("button", { name: "Expand All" }));
-    await user.click(screen.getByRole("button", { name: "+ Add skill" }));
-    await user.selectOptions(screen.getByLabelText("Skill", { exact: true }), "5");
-    await user.selectOptions(screen.getByLabelText("Minimum proficiency"), "Advanced");
-    await user.click(screen.getByRole("button", { name: "+ Add role" }));
-    await user.type(screen.getByLabelText("Role", { exact: true }), "Engineer");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add skill" }));
+    fireEvent.change(screen.getByLabelText("Skill", { exact: true }), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Minimum proficiency"), { target: { value: "Advanced" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add role" }));
+    fireEvent.change(screen.getByLabelText("Role", { exact: true }), { target: { value: "Engineer" } });
     fireEvent.change(screen.getByLabelText("Headcount"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Add role skill" }));
     fireEvent.change(screen.getByLabelText("Role skill", { exact: true }), { target: { value: "6" } });
@@ -129,11 +129,11 @@ describe("Manager project workspace", () => {
     expect(screen.getByText("React is missing from the project's technologies.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Add to Project Skills" }));
     expect(screen.queryByText("React is missing from the project's technologies.")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "+ Add period" }));
-    await user.type(screen.getByLabelText("Milestone"), "Launch");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add period" }));
+    fireEvent.change(screen.getByLabelText("Milestone"), { target: { value: "Launch" } });
     fireEvent.change(screen.getByLabelText("Start", { exact: true }), { target: { value: "2027-02-20" } });
     fireEvent.change(screen.getByLabelText("End", { exact: true }), { target: { value: "2027-03-01" } });
-    await user.selectOptions(screen.getByLabelText("Importance"), "critical");
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "critical" } });
     request.mockImplementationOnce(async (path, options) => {
       expect(path).toBe("/manager/projects");
       expect(options?.method).toBe("POST");
@@ -147,7 +147,7 @@ describe("Manager project workspace", () => {
       expect(body).not.toHaveProperty("version");
       return json({ ...body, id: 9, created_by: 1, version: 1 }, 201);
     });
-    await user.click(screen.getByRole("button", { name: "Save project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save project" }));
     expect(await screen.findByRole("heading", { name: "New delivery" })).toBeInTheDocument();
     expect(screen.getByText(/saved successfully/)).toBeVisible();
   });

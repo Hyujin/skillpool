@@ -26,7 +26,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"])
 
 
 # [START] SEC-002: Generate access token
-def create_access_token(employee_id: int) -> str:
+def create_access_token(employee_id: int, *, episode_id: int | None = None) -> str:
     """Generate a signed, time-limited employee access token."""
 
     expires_at = datetime.now(timezone.utc) + timedelta(
@@ -38,13 +38,15 @@ def create_access_token(employee_id: int) -> str:
         "exp": expires_at,
         "type": "access",
     }
+    if episode_id is not None:
+        payload["employment_episode"] = episode_id
 
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 # [END] SEC-002
 
 
 # [START] SEC-003: Decode and validate access token
-def decode_access_token(token: str) -> int:
+def decode_access_claims(token: str) -> tuple[int, int | None]:
     """Validate JWT signature, expiration, and employee identifier."""
 
     try:
@@ -63,8 +65,15 @@ def decode_access_token(token: str) -> int:
         if employee_id <= 0:
             raise ValueError("Invalid employee identifier")
 
-        return employee_id
+        episode_id = payload.get("employment_episode")
+        if episode_id is not None and (type(episode_id) is not int or episode_id <= 0):
+            raise ValueError("Invalid employment episode")
+        return employee_id, episode_id
 
     except (InvalidTokenError, ValueError, TypeError) as exc:
         raise ValueError("Invalid or expired access token") from exc
+
+
+def decode_access_token(token: str) -> int:
+    return decode_access_claims(token)[0]
 # [END] SEC-003

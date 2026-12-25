@@ -1,3 +1,4 @@
+import { Status } from "../../components/Status";
 import type { RefObject } from "react";
 import { useState } from "react";
 import type { ManagerProject, ManagerSection, Skill } from "../../api/managerApi";
@@ -22,7 +23,7 @@ export default function ProjectWorkspace({ project, projects, catalog, section, 
       <label>Selected project<select value={project.id} disabled={editor.saving || loading} onChange={event => {
         const next = projects.find(item => item.id === Number(event.target.value)); if (next) onSelect(next);
       }}>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
-      <div className="project-workspace-title"><h1>{project.name}</h1><span className={`manager-status status-${project.status.toLowerCase()}`}>{project.status}</span></div>
+      <div className="project-workspace-title"><h1>{project.name}</h1><Status state={project.status.toLowerCase()}><span className="manager-status">{project.status}</span></Status></div>
       <dl className="project-workspace-meta" aria-label="Project details">
         <div><dt>Client</dt><dd>{project.client_name || "Internal project"}</dd></div>
         <div><dt>Project period</dt><dd><time dateTime={project.start_date}>{project.start_date}</time><span aria-hidden="true"> &ndash; </span><span className="manager-sr-only"> to </span><time dateTime={project.end_date}>{project.end_date}</time></dd></div>

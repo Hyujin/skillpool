@@ -36,6 +36,32 @@ test("HR commences, moves, separates and rehires the same fictional personnel re
     await page.getByRole("link", { name: "Manage employment" }).click();
     const id = new URL(page.url()).searchParams.get("id");
     await page.getByText("Pre-employment", { exact: true }).waitFor();
+    await page.getByText(/Commencement requires verified official legal identity/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Start employment", exact: true }).isEnabled(), false);
+    await page.getByRole("link", { name: "Back to personnel record" }).click();
+    await page.getByRole("button", { name: "Official identity", exact: true }).click();
+    await page.getByText("Record legal name", {exact:true}).click();
+    await page.getByLabel("Full legal name").fill("Fictional Employment Browser");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Save official identity" }).click();
+    await page.getByText(/Current legal name: Fictional Employment Browser/).waitFor();
+    await page.getByRole("link", { name: "Manage employment" }).click();
+    await page.getByText(/Verify the current legal identity revision/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Start employment", exact: true }).isEnabled(), false);
+    await page.getByRole("link", { name: "Back to personnel record" }).click();
+    await page.getByRole("button", { name: "Official identity", exact: true }).click();
+
+    async function verifyIdentity(outcome) {
+      await page.getByText("Verify legal identity",{exact:true}).click();
+      await page.getByLabel("Verification outcome").selectOption(outcome);
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByRole("button", { name: "Record official verification" }).click();
+      await page.getByText(`Official verification: ${outcome === "verified" ? "Verified" : "Rejected"}`, { exact: true }).waitFor();
+    }
+
+    await verifyIdentity("verified");
+    await page.getByRole("link", { name: "Manage employment" }).click();
+    await page.getByText("The current official legal identity is verified.", { exact: true }).waitFor();
 
     async function savePlacement(action, day, department, jobTitle, classification) {
       await page.getByRole("button", { name: action, exact: true }).first().click();
@@ -49,9 +75,23 @@ test("HR commences, moves, separates and rehires the same fictional personnel re
     }
 
     // Mission 3 separates employment recording from account activation/onboarding.
-    await savePlacement("Commence employment", "2026-12-01", "Lifecycle Source", "Engineer I", "REGULAR");
+    await savePlacement("Start employment", "2026-12-01", "Lifecycle Source", "Engineer I", "REGULAR");
     await page.getByText("Active employment", { exact: true }).waitFor();
-    await savePlacement("Change placement", initialDay, "Lifecycle Destination", "Engineer II");
+    if (process.env.SKILLPOOL_ACCEPTANCE_WITHOUT_MIGRATION_029 === "1") {
+      await page.getByText("Start 2026-12-01", { exact: false }).last().waitFor();
+      assert.equal(await page.getByRole("button", { name: "Correct classification", exact: true }).count(), 0);
+    } else {
+      await page.getByRole("button", { name: "Correct classification", exact: true }).click();
+      await page.getByLabel("Corrected classification").selectOption("CONTRACTUAL");
+      await page.getByLabel("Correction reason").fill("Verified fictional source contract.");
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByRole("button", { name: "Save historical correction" }).click();
+      await page.getByText("Historical correction saved.", { exact: true }).waitFor();
+      await page.getByLabel("History view").selectOption("historical_corrections");
+      await page.getByText("Original: regular", { exact: true }).waitFor();
+      await page.getByText("Corrected: contractual", { exact: true }).waitFor();
+    }
+    await savePlacement("Change department or position", initialDay, "Lifecycle Destination", "Engineer II");
     await page.getByText(/Current placement: Lifecycle Destination/).waitFor();
 
     const destination = await browser.newPage();
@@ -62,24 +102,35 @@ test("HR commences, moves, separates and rehires the same fictional personnel re
     await destinationRow.getByText("Active employment", { exact: true }).waitFor();
     await destinationRow.getByText("No account linked", { exact: true }).waitFor();
     await destinationRow.getByRole("link", { name: "Fictional Employment Browser", exact: true }).click();
-    await destination.getByText("No employment episodes to display.", { exact: true }).waitFor();
+    await destination.getByRole("heading", { name: "Employment at a glance" }).waitFor();
+    assert.equal(await destination.getByText(/2026-12-01|Lifecycle Source/).count(), 0);
     assert.equal(await destination.getByText("Intake reference", { exact: true }).count(), 0);
     await destination.getByRole("link", { name: "Manage employment" }).click();
-    await destination.getByRole("button", { name: "Separate employment" }).waitFor();
+    await destination.getByRole("button", { name: "End employment" }).waitFor();
     assert.equal(await destination.getByText(/2026-12-01|Lifecycle Source/).count(), 0);
     await destination.close();
 
-    await page.getByRole("button", { name: "Separate employment", exact: true }).first().click();
+    await page.getByRole("button", { name: "End employment", exact: true }).first().click();
     await page.getByLabel("First day no longer employed").fill(separationDay);
     await page.getByLabel("Separation category").selectOption("resignation");
     await page.getByLabel("Justification").fill("Fictional browser separation.");
     page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "Separate employment", exact: true }).last().click();
+    await page.getByRole("button", { name: "End employment", exact: true }).last().click();
     await page.getByText("Separation scheduled", { exact: true }).waitFor();
     await writeFile(clockFile, separationDay, "utf8");
     await page.getByRole("button", { name: "Refresh employment" }).click();
     await page.getByText("Separated", { exact: true }).waitFor();
     await page.getByText(/Last employed day 2026-12-04/).waitFor();
+    await page.getByRole("link", { name: "Back to personnel record" }).click();
+    await page.getByRole("button", { name: "Official identity", exact: true }).click();
+    await verifyIdentity("rejected");
+    await page.getByRole("link", { name: "Manage employment" }).click();
+    await page.getByText(/Rehire requires verified official legal identity/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Rehire", exact: true }).isEnabled(), false);
+    await page.getByRole("link", { name: "Back to personnel record" }).click();
+    await page.getByRole("button", { name: "Official identity", exact: true }).click();
+    await verifyIdentity("verified");
+    await page.getByRole("link", { name: "Manage employment" }).click();
     await savePlacement("Rehire", separationDay, "Lifecycle Destination", "Engineer II", "REGULAR");
     await page.getByText("Active employment", { exact: true }).waitFor();
     await page.getByLabel("History view").selectOption("events");

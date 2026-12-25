@@ -1,3 +1,4 @@
+import { Status } from "./Status";
 
 /**
  * Module: EmployeeProfile.tsx
@@ -48,7 +49,7 @@ function EmployeeProfile({ employee, managementPath }: EmployeeProfileProps) {
 
         <div className="profile-detail-row">
           <span>Account status</span>
-          <strong>{employee.is_active ? "Active" : "Inactive"}</strong>
+          <Status tone={employee.is_active ? "success" : "neutral"}>{employee.is_active ? "Active" : "Inactive"}</Status>
         </div>
       </div>
       {managementPath && <Link className="employee-profile-link" to={managementPath}>Manage my profile</Link>}

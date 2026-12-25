@@ -1,13 +1,14 @@
 """Scoped onboarding verification and administrator account handoff."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, StringConstraints, field_validator
 from sqlalchemy import text
-from app.modules.hr import official_identity
+from app.modules.hr import official_identity, employment
+from app.modules.employment_authority import access_available, account_access
 
 from app.core.authorization import Permission, enforce_permission
 from app.modules.auth.accounts import (
@@ -29,12 +30,14 @@ HR_PATH = "/hr/personnel/{record_id}/onboarding"
 ADMIN_PATH = "/administration/account-handoffs"
 HISTORY_FIELDS = "id,state,version,reason,verification_id,submitted_at,decided_at"
 ADMIN_FIELDS = """
- SELECT h.id, h.state, h.version, h.submitted_at, p.prospect_name, p.intake_reference,
+ SELECT h.id, h.state, h.version, h.submitted_at, coalesce(p.prospect_name, employee.full_name) AS prospect_name,
+        p.intake_reference,
         v.work_email, d.name AS department, v.verified_at,
         v.personnel_version=p.version AND p.employee_id IS NULL
             AND v.id=(SELECT max(latest.id) FROM hr_onboarding_verifications latest
                       WHERE latest.personnel_id=p.id) AS verification_current
  FROM hr_account_handoffs h JOIN hr_personnel p ON p.id=h.personnel_id
+ LEFT JOIN employees employee ON employee.id=p.employee_id
  JOIN hr_onboarding_verifications v ON v.id=h.verification_id
  JOIN departments d ON d.id=p.department_id
 """
@@ -126,6 +129,10 @@ class Onboarding(BaseModel):
     verification: Verification | None
     handoff: Handoff | None
     account_status: Literal["no_account", "pending_activation", "active", "inactive"]
+    legal_verification_required: bool = False
+    access_code: str | None = None
+    commencement_on: date | None = None
+    scheduled_access_code: str | None = None
 
 
 class HistoryPage(BaseModel):
@@ -135,7 +142,7 @@ class HistoryPage(BaseModel):
 
 class ReviewItem(BaseModel):
     id: int
-    state: Literal["pending"]
+    state: Literal["pending", "linked", "returned", "rejected", "cancelled"]
     version: int
     submitted_at: datetime
     prospect_name: str
@@ -201,6 +208,16 @@ def page(rows, limit):
     return {"records": records, "next_cursor": cursor}
 
 
+def legal_verification_required(db, record_id):
+    if not official_identity.available(db):
+        return False
+    revisions = official_identity.revisions(db, record_id)
+    if not revisions:
+        return False
+    evidence = official_identity.latest_evidence(db, record_id, revisions[0].id)
+    return evidence is None or evidence.outcome != "verified"
+
+
 @router.get(HR_PATH, response_model=Onboarding)
 def onboarding(record_id: Positive, db: Db, actor: HR):
     row = hr_record(db, actor, record_id)
@@ -215,7 +232,19 @@ def onboarding(record_id: Positive, db: Db, actor: HR):
                         WHEN is_active THEN 'active' ELSE 'inactive' END
             FROM employees WHERE id=:id
         """), {"id": row.employee_id, "pending": PENDING_PASSWORD})
+    access_code = scheduled_code = commencement = None
+    if access_available(db):
+        summary = employment.employment(record_id, db, actor)
+        if summary.status == "scheduled" and summary.episode:
+            commencement = summary.episode.starts_on
+        if row.employee_id:
+            account = db.get(Employee, row.employee_id)
+            access_code = account_access(db, account).code
+            if commencement:
+                scheduled_code = account_access(db, account, commencement).code
     return {"version": row.version, "prospect_name": row.prospect_name,
+            "legal_verification_required": legal_verification_required(db, record_id), "access_code": access_code,
+            "commencement_on": commencement, "scheduled_access_code": scheduled_code,
             "verification": dict(verification) if verification else None,
             "verified": bool(verification and (row.employee_id or verification.personnel_version == row.version)),
             "handoff": dict(handoff) if handoff else None, "account_status": account_status}
@@ -251,12 +280,8 @@ def correct_identity(record_id: Positive, payload: Identity, db: Db, actor: Veri
 def verify_identity(record_id: Positive, payload: Verify, db: Db, actor: Verifier):
     row = hr_record(db, actor, record_id, Permission.HR_ONBOARDING_VERIFY)
     expect_version(row, payload.version)
-    if official_identity.available(db):
-        revisions = official_identity.revisions(db, record_id)
-        if revisions:
-            evidence = official_identity.latest_evidence(db, record_id, revisions[0].id)
-            if evidence is None or evidence.outcome != "verified":
-                raise HTTPException(409, "Verify the current official legal identity first.")
+    if legal_verification_required(db, record_id):
+        raise HTTPException(409, "Verify the current official legal identity first.")
     if payload.method == "approved_record" and not payload.evidence_reference:
         raise HTTPException(422, "An opaque evidence reference is required for this method.")
     if latest_verification(db, record_id):
@@ -323,11 +348,12 @@ def cancel(record_id: Positive, handoff_id: Positive, payload: Version, db: Db, 
 
 
 @router.get(ADMIN_PATH, response_model=QueuePage)
-def queue(db: Db, actor: Reviewer, cursor: Cursor = 0, limit: PageSize = 20):
+def queue(db: Db, actor: Reviewer, cursor: Cursor = 0, limit: PageSize = 20, completed: bool = False):
     ready(db)
     rows = mappings(db, ADMIN_FIELDS + """
-        WHERE h.state='pending' AND h.id>:cursor ORDER BY h.id LIMIT :limit
-    """, cursor=cursor, limit=limit + 1).all()
+        WHERE (CASE WHEN :completed THEN h.state<>'pending' ELSE h.state='pending' END)
+          AND h.id>:cursor ORDER BY h.id LIMIT :limit
+    """, cursor=cursor, limit=limit + 1, completed=completed).all()
     return page(rows, limit)
 
 

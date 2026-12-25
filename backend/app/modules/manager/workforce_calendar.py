@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.modules.employment_authority import reconciliation_available
+from app.modules.employment_authority import current_job_title_sql, reconciliation_available, access_available
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignment_history import DAY, HISTORY, MANILA, verified_segments
 from app.modules.manager.assignments import has_active_employment, rows
@@ -76,10 +76,18 @@ HR_ROSTER_FIELDS = """(
 
 
 def capacity_statement(db, statement):
+    statement = statement.replace("t.title AS job_title", current_job_title_sql(db, "e.id", "t.title") + " AS job_title")
     if not reconciliation_available(db):
         return statement
+    fields=HR_ROSTER_FIELDS
+    access_field=""
+    if access_available(db):
+        fields=fields.replace("JOIN hr_employment_reconciliations r ON r.personnel_id=p.id","").replace(
+            "WHERE p.employee_id=e.id","WHERE p.employee_id=e.id AND EXISTS (SELECT FROM hr_employment_episodes WHERE personnel_id=p.id)")
+        access_field="""EXISTS (SELECT FROM skillpool_account_access(e.id,(transaction_timestamp() AT TIME ZONE 'Asia/Manila')::date) access
+            WHERE access.category='workforce' AND access.account_active AND access.eligibility='ELIGIBLE') AS access_eligible,"""
     return statement.replace("h.hire_date,h.separation_date,h.employment_status,",
-                             f"h.hire_date,h.separation_date,h.employment_status,(SELECT {HR_ROSTER_FIELDS}) AS hr_episodes,")
+                             f"h.hire_date,h.separation_date,h.employment_status,(SELECT {fields}) AS hr_episodes,{access_field}")
 
 
 def windows(start: date, end: date, granularity: Granularity):
@@ -191,6 +199,9 @@ def applicable_capacity(employee, start: date, end: date, today: date, include_d
         employed = has_active_employment(employee, current_date, current_date) if episodes is None else (
             employee.is_active and any(left <= current_date and (right is None or current_date < right)
                                        for left, right in episodes))
+        if hasattr(employee,"access_eligible"):
+            employed=employed and employee.access_eligible and (
+                episodes is not None or employee.separation_date is None or current_date<employee.separation_date)
         if (current_date < today or day["uncertain"]
                 or not employed
                 or not employee.availability_status

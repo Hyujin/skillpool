@@ -1,12 +1,14 @@
 """Administrator-only provisioning, bulk import, and synthetic fixture exports."""
 
-from typing import Literal
+from typing import Annotated, Literal
+from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.modules.auth.accounts import (
@@ -19,13 +21,115 @@ from app.modules.auth.imports import (
     issue_confirmation, synthetic_document, synthetic_facts, verify_confirmation,
 )
 from app.core.authorization import Permission
-from app.modules.auth.router import get_db, require_permission
+from app.modules.auth.router import get_db, require_permission, require_account_access
+from app.modules.employment_authority import access_available, account_access, lock_reporting_graph
+from app.modules.hr.official_identity import verification_status
+from app.core.authorization import enforce_permission
 from app.shared.models import Employee, Skill
 
 router = APIRouter(prefix="/administration/accounts", tags=["Account administration"])
 
 require_account_directory = require_permission(Permission.ACCOUNT_DIRECTORY, detail="Administrator access required")
 require_account_provisioning = require_permission(Permission.ACCOUNT_PROVISION, detail="Administrator access required")
+
+
+class AccessAuthorization(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reason: Annotated[str, Field(min_length=1,max_length=500,pattern=r"^[^\x00-\x1f\x7f]+$")]
+    confirm: Literal[True]
+
+
+class ReactivationAuthorization(AccessAuthorization):
+    episode_id: Annotated[int, Field(gt=0)]
+    employment_version: Annotated[int, Field(gt=0)]
+    restore_account_activity: bool = False
+
+
+def access_target(db, employee_id, actor, *, mutation=False):
+    if not access_available(db):
+        raise HTTPException(503, "Employment access authorization requires migration 031.")
+    if mutation:
+        lock_reporting_graph(db)
+        if actor.id == employee_id:
+            raise HTTPException(403, "A different administrator must authorize account access.")
+        locked = db.scalars(select(Employee).where(Employee.id.in_([actor.id,employee_id]))
+                            .order_by(Employee.id).with_for_update().execution_options(populate_existing=True)).all()
+        accounts = {employee.id: employee for employee in locked}
+        require_account_access(db, accounts[actor.id])
+        enforce_permission(accounts[actor.id], Permission.ACCOUNT_PROVISION, detail="Administrator access required")
+        employee = accounts.get(employee_id)
+    else:
+        employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(404,"Account not found.")
+    return employee
+
+
+def access_projection(db, employee):
+    decision = account_access(db,employee)
+    return {**asdict(decision), "code":decision.code,
+            "pending_activation":employee.hashed_password==PENDING_PASSWORD}
+
+
+@router.get("/{employee_id:int}/employment-access")
+def read_employment_access(employee_id: int, response: Response, db: Session = Depends(get_db),
+                           actor: Employee = Depends(require_account_directory)):
+    employee = access_target(db,employee_id,actor)
+    response.headers["Cache-Control"]="no-store"
+    return access_projection(db,employee)
+
+
+@router.post("/{employee_id:int}/reactivation", status_code=201)
+def authorize_reactivation(employee_id: int, payload: ReactivationAuthorization, response: Response,
+                           db: Session = Depends(get_db), actor: Employee = Depends(require_account_provisioning)):
+    employee = access_target(db,employee_id,actor,mutation=True)
+    personnel_id = db.scalar(text("SELECT id FROM hr_personnel WHERE employee_id=:id FOR UPDATE"),{"id":employee_id})
+    decision = account_access(db,employee)
+    if (not personnel_id or decision.episode_id!=payload.episode_id or
+            decision.employment_version!=payload.employment_version or not decision.reactivation_required):
+        raise HTTPException(409, detail={"code":"STALE_REACTIVATION","message":"Review the current rehire episode before authorizing access."})
+    if verification_status(db,personnel_id)!="verified" or employee.hashed_password==PENDING_PASSWORD:
+        raise HTTPException(409,"Verify current official identity and complete credential activation first.")
+    if not employee.is_active and not payload.restore_account_activity:
+        raise HTTPException(409,"The account is disabled. Explicitly authorize restoration of account activity.")
+    if employee.is_active and payload.restore_account_activity:
+        raise HTTPException(409,"The account is already active. Review its current status.")
+    if not payload.reason.strip():
+        raise HTTPException(422,"Enter a reason for reactivation.")
+    db.execute(text("""
+        INSERT INTO hr_episode_access_authorizations(episode_id,personnel_id,employee_id,authorized_by,
+            employment_version,prior_account_active,restored_activity,reason)
+        VALUES (:episode,:person,:employee,:actor,:version,:active,:restore,:reason)
+    """), {"episode":payload.episode_id,"person":personnel_id,"employee":employee_id,"actor":actor.id,
+           "version":payload.employment_version,"active":employee.is_active,
+           "restore":payload.restore_account_activity,"reason":payload.reason.strip()})
+    if payload.restore_account_activity:
+        employee.is_active=True
+    db.flush()
+    db.execute(text("UPDATE hr_personnel SET employment_version=employment_version+1 WHERE id=:person"),
+               {"person":personnel_id})
+    result=access_projection(db,employee)
+    db.commit()
+    response.headers["Cache-Control"]="no-store"
+    return result
+
+
+@router.post("/{employee_id:int}/technical-authorization",status_code=201)
+def authorize_technical(employee_id: int, payload: AccessAuthorization, response: Response,
+                        db: Session = Depends(get_db), actor: Employee = Depends(require_account_provisioning)):
+    employee=access_target(db,employee_id,actor,mutation=True)
+    if account_access(db,employee).category!="unclassified":
+        raise HTTPException(409,"Only a reviewed non-workforce account without employment records can receive technical authorization.")
+    if not payload.reason.strip():
+        raise HTTPException(422,"Document why the account is exclusively technical.")
+    db.execute(text("""
+        INSERT INTO account_technical_authorizations(employee_id,authorized_by,reason)
+        VALUES (:employee,:actor,:reason)
+    """),{"employee":employee_id,"actor":actor.id,"reason":payload.reason.strip()})
+    result=access_projection(db,employee)
+    db.commit()
+    response.headers["Cache-Control"]="no-store"
+    return result
 
 
 @router.get("")
@@ -35,6 +139,7 @@ def list_accounts(response: Response, q: str = Query("", max_length=150),
                   page: int | None = Query(None, ge=1, le=2147483647),
                   db: Session = Depends(get_db), _: Employee = Depends(require_account_directory)):
     response.headers["Cache-Control"] = "no-store"
+    access_feature = {"employment_access_available": True} if access_available(db) else {}
     query = select(Employee.id, Employee.full_name, Employee.email, Employee.role, Employee.is_active,
                    (Employee.hashed_password == PENDING_PASSWORD).label("pending_activation"))
     match = or_(
@@ -46,11 +151,11 @@ def list_accounts(response: Response, q: str = Query("", max_length=150),
         page = min(page, max(1, (total + limit - 1) // limit))
         accounts = db.execute(query.offset((page - 1) * limit).limit(limit)).mappings().all()
         return {"accounts": [dict(row) for row in accounts], "page": page, "total": total,
-                "synthetic_enabled": development_enabled()}
+                "synthetic_enabled": development_enabled(), **access_feature}
     accounts = db.execute(query.where(Employee.id > after).limit(limit + 1)).mappings().all()
     return {"accounts": [dict(row) for row in accounts[:limit]],
             "next_after": accounts[limit - 1]["id"] if len(accounts) > limit else None,
-            "synthetic_enabled": development_enabled()}
+            "synthetic_enabled": development_enabled(), **access_feature}
 
 
 @router.post("", status_code=201)

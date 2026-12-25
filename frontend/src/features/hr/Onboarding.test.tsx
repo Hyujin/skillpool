@@ -39,11 +39,13 @@ it("requires verification before submission and updates pending status", async (
   const user = userEvent.setup();
   render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
   expect(await screen.findByRole("button", { name: "Submit account handoff" })).toBeDisabled();
+  await user.click(screen.getByText("Verify work identity"));
   await user.type(screen.getByLabelText("Verified work email"), entry.work_email);
   await user.click(screen.getByRole("checkbox", { name: /I verified/ }));
   await user.click(screen.getByRole("button", { name: "Record verification" }));
   await screen.findByText("Verified", { exact: true });
   await user.click(screen.getByRole("button", { name: "Submit account handoff" }));
+  await user.click(screen.getByRole("button", { name: "Send for review" }));
   expect(await screen.findByRole("button", { name: "Cancel handoff" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Activation code")).not.toBeInTheDocument();
 });
@@ -102,7 +104,9 @@ it("removes the warning after explicit cancellation and resubmission with the cu
   render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
   expect(await screen.findByText(supersededWarning)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Cancel handoff" }));
+  await user.click(screen.getByRole("button", { name: "Confirm cancellation" }));
   await user.click(await screen.findByRole("button", { name: "Resubmit handoff" }));
+  await user.click(screen.getByRole("button", { name: "Send for review" }));
   expect(await screen.findByText("Awaiting decision")).toBeInTheDocument();
   expect(screen.getByText("Verified", { exact: true })).toBeInTheDocument();
   expect(screen.getByText("Pending", { exact: true })).toBeInTheDocument();
@@ -154,4 +158,24 @@ it("requires confirmation before provisioning and keeps the issued code in the a
   expect(confirm).toHaveBeenCalledTimes(2);
   await user.click(screen.getByRole("button", { name: "Hide activation code" }));
   expect(screen.queryByLabelText("Activation code")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["active", "REACTIVATION_REQUIRED", null, "Administrator reactivation required", "attention"],
+  ["active", "EMPLOYMENT_INELIGIBLE", "ELIGIBLE", "Scheduled for 2027-01-01", "info"],
+  ["active", "ELIGIBLE", null, "Eligible", "success"],
+  ["inactive", "ACCOUNT_INACTIVE", null, "Account disabled", "neutral"],
+  ["pending_activation", "EMPLOYMENT_INELIGIBLE", "ELIGIBLE", "Activation required", "attention"],
+] as const)("keeps %s separate from access %s (%s)", async (account, code, scheduled, label, tone) => {
+  fetchApi.mockImplementation(async path => response(path === root ? {
+    account_status: account, version: 1, verified: true, access_code: code,
+    scheduled_access_code: scheduled, commencement_on: scheduled ? "2027-01-01" : null,
+    handoff: { ...pendingHandoff, state: "linked" },
+  } : { records: [], next_cursor: null }));
+  render(<PersonnelOnboarding id="7" version={1} onIdentityChanged={() => {}} />);
+  const access = await screen.findByText(label);
+  expect(access.closest("[data-tone]")).toHaveAttribute("data-tone", tone);
+  if (account === "active") {
+    expect(screen.getByText("Active account").closest("[data-tone]")).toHaveAttribute("data-tone", "success");
+  }
 });

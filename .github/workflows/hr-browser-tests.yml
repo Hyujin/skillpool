@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           export M4_FIXTURE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-          (cd backend && python -m tests.bootstrap_database)
+          (cd backend && python -m tests.bootstrap_database --through 030)
           (cd backend && exec python -m tests.stage11_offboarding_browser) &
           api_pid=$!
           (cd frontend && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 55174 --strictPort) &

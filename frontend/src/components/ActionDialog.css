@@ -1,0 +1,84 @@
+dialog.action-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(var(--width-dialog), calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .9rem;
+  box-shadow: 0 18px 60px #0004;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.action-dialog[open] { display: flex; flex-direction: column; }
+.action-dialog::backdrop { background: rgb(5 15 35 / 58%); }
+.action-dialog .action-heading, .action-dialog .action-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .9rem 1.25rem;
+  background: var(--surface);
+}
+.action-dialog .action-heading { border-bottom: 1px solid var(--border); flex: none; }
+.action-dialog .action-heading h3 { font-size: 1.2rem; margin: 0; outline: none; }
+.action-dialog .action-heading p { color: var(--text-muted); font-size: .9rem; margin: 0; }
+.action-dialog .action-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.25rem 0;
+  scroll-padding-block: 1rem 7rem;
+}
+.action-dialog .action-content > p { margin: 0 0 .85rem; }
+.action-dialog .action-content form, .action-dialog .action-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: .9rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.action-dialog .action-content fieldset {
+  display: grid; gap: .75rem; min-width: 0; margin: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+}
+.action-dialog .action-content label { display: grid; gap: .35rem; min-width: 0; }
+.action-dialog .action-content :is(input:not([type=checkbox]), textarea, select) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--control-height);
+  border: 1px solid var(--border-control); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--text); font: inherit; padding: .55rem .7rem;
+}
+.action-dialog .action-content textarea { min-height: 5rem; }
+.action-dialog .action-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: -1.25rem;
+  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.action-dialog .action-footer button, .action-dialog .action-heading button {
+  min-height: var(--control-height); padding: .5rem .75rem; font: inherit; cursor: pointer;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border-control); border-radius: var(--radius-control);
+}
+.action-dialog .action-heading button { font-size: 1.4rem; line-height: 1; }
+.action-dialog .action-footer button:nth-of-type(2) {
+  color: var(--on-solid); background: var(--blue-solid); border-color: var(--blue-solid);
+}
+.action-dialog button:disabled { opacity: .6; cursor: not-allowed; }
+.action-dialog [role=alert] { color: var(--danger-text); }
+@media (max-width: 520px) {
+  .action-dialog .action-footer { gap: .5rem; padding-block: .6rem; }
+  .action-dialog .action-footer button { font-size: .9rem; padding-inline: .55rem; }
+}

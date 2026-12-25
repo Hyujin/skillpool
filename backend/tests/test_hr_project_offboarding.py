@@ -14,7 +14,7 @@ from app.main import app
 from app.modules.auth.router import get_db
 from app.modules.hr.scope import today
 from tests.test_hr_foundation import actor
-from tests.test_hr_employment import path, payload
+from tests.test_hr_employment import path, payload, seed_verified_identity
 from tests.test_hr_onboarding import account, onboarding_database
 
 
@@ -33,6 +33,7 @@ def test_notice_creates_owned_tasks_and_handover_keeps_assignment(client, db_ses
         INSERT INTO hr_personnel(department_id,intake_reference,employee_id)
         VALUES (:dep,'NOTICE-TEST',:employee) RETURNING id
     """), {"dep": dep, "employee": employee})
+    seed_verified_identity(db, person, hr)
     projects = []
     for owner in (manager, other):
         project = db.scalar(text("""

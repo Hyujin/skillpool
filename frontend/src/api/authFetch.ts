@@ -18,10 +18,17 @@ export async function accountInactive(response: Response) {
     (await response.clone().json().catch(() => null))?.detail?.code === "ACCOUNT_INACTIVE";
 }
 
-function endSession(token: string | null) {
+export async function employmentAccessDenied(response: Response): Promise<string | undefined> {
+  if (response.status !== 403) return undefined;
+  const detail = (await response.clone().json().catch(() => null))?.detail;
+  return ["EMPLOYMENT_INELIGIBLE", "REACTIVATION_REQUIRED", "ACCOUNT_CLASSIFICATION_REQUIRED",
+    "EMPLOYMENT_SESSION_EXPIRED"].includes(detail?.code) ? detail.message : undefined;
+}
+
+function endSession(token: string | null, message?: string) {
   if (getAccessToken() !== token) return;
   clearAccessToken();
-  window.dispatchEvent(new Event(SESSION_ENDED));
+  window.dispatchEvent(new CustomEvent(SESSION_ENDED,{detail:message}));
 }
 
 // [START] API-001: Define session expiry error
@@ -52,8 +59,9 @@ export async function authFetch(
     headers,
   });
 
-  if (response.status === 401 || await accountInactive(response)) {
-    endSession(token);
+  const employmentError=await employmentAccessDenied(response);
+  if (response.status === 401 || await accountInactive(response) || employmentError) {
+    endSession(token,employmentError);
     throw new SessionExpiredError();
   }
 

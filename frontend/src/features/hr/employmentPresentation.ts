@@ -13,11 +13,26 @@ export const exceptionLabels = {
 export type ExceptionKind = keyof typeof exceptionLabels;
 
 export function focusHeading(heading: HTMLHeadingElement | null) {
-  heading?.focus();
+  heading?.focus({ preventScroll: heading.tagName === "H2" });
 }
 
 export function lastEmployedDay(exclusiveEnd: string) {
   const day = new Date(`${exclusiveEnd}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() - 1);
   return day.toISOString().slice(0, 10);
+}
+
+
+export function businessLabel(value?: string | null) {
+  const text = value?.replaceAll("_", " ").toLowerCase();
+  return text ? text[0].toUpperCase() + text.slice(1) : "Not available";
+}
+
+const displayDate = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+});
+
+export function businessDate(day: string) {
+  const date = new Date(day + "T00:00:00Z");
+  return Number.isNaN(date.valueOf()) ? day : displayDate.format(date);
 }

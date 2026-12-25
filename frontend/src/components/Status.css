@@ -1,0 +1,40 @@
+.semantic-status[data-tone="success"] {
+  color: var(--status-success);
+  background: var(--status-success-surface);
+}
+.semantic-status[data-tone="attention"] {
+  color: var(--status-attention);
+  background: var(--status-attention-surface);
+}
+.semantic-status[data-tone="info"] {
+  color: var(--status-info);
+  background: var(--status-info-surface);
+}
+.semantic-status[data-tone="danger"] {
+  color: var(--status-danger);
+  background: var(--status-danger-surface);
+}
+.semantic-status[data-tone="neutral"] {
+  color: var(--status-neutral);
+  background: var(--status-neutral-surface);
+}
+.semantic-status {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: .32rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  width: fit-content;
+  min-width: 0;
+  padding: .18rem .52rem;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: .5rem;
+  font: var(--weight-label) var(--type-meta)/1.4 var(--font-interface);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.semantic-status > svg { flex: none; }
+
+.semantic-status > span::first-letter { text-transform: uppercase; }

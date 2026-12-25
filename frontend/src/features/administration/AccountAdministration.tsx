@@ -1,3 +1,5 @@
+import { Status } from "../../components/Status";
+import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE_URL, authFetch } from "../../api/authFetch";
@@ -13,7 +15,11 @@ type Row = { row: number; email: string; status: string; message: string; full_n
 type Counts = { valid: number; invalid: number; conflict: number };
 type Preview = { rows: Row[]; counts: Counts; confirmation: string };
 type ImportResult = { rows: Row[]; created: number; skipped: number; activations: Activation[] };
-type Page = { accounts: Account[]; page: number; total: number; synthetic_enabled: boolean };
+type Page = { accounts: Account[]; page: number; total: number; synthetic_enabled: boolean; employment_access_available?: boolean };
+type EmploymentAccess = {
+  category: string; episode_id: number | null; employment_version: number | null; eligibility: string;
+  code: string; reactivation_required: boolean; account_active: boolean; pending_activation: boolean;
+};
 const base = "/administration/accounts";
 const tabs = [
   { id: "accounts", label: "Accounts" },
@@ -55,6 +61,77 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return (await check(await authFetch(base + path, options))).json();
 }
 
+function EmploymentAccessPanel({ account, ownId, close, onSaved }: {
+  account: Account; ownId: number; close: () => void; onSaved: () => void;
+}) {
+  const [detail, setDetail] = useState<EmploymentAccess>();
+  const [reason, setReason] = useState("");
+  const [restore, setRestore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<EmploymentAccess>(`/${account.id}/employment-access`, {signal: controller.signal})
+      .then(value => { if (!controller.signal.aborted) setDetail(value); })
+      .catch(failure => { if (!controller.signal.aborted) setError(getError(failure)); });
+    return () => controller.abort();
+  }, [account.id,revision]);
+  const rehire = detail?.reactivation_required && detail.episode_id != null;
+  const technical = detail?.category === "unclassified";
+  const canAuthorize = account.id !== ownId && (technical || (rehire && !detail.pending_activation));
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!detail || !canAuthorize || busy || !reason.trim()) return;
+    if (!window.confirm(rehire
+      ? `Authorize access for employment episode #${detail.episode_id}?`
+      : "Confirm this account is exclusively technical and has no workforce employment history?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await request<EmploymentAccess>(`/${account.id}/${rehire ? "reactivation" : "technical-authorization"}`, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({confirm:true,reason:reason.trim(), ...(rehire ? {
+          episode_id:detail.episode_id,employment_version:detail.employment_version,restore_account_activity:restore,
+        } : {})}),
+      });
+      setDetail(updated);
+      setReason("");
+      onSaved();
+    } catch (failure) {
+      setError(getError(failure));
+    } finally { setBusy(false); }
+  }
+  const labels: Record<string,string> = {ELIGIBLE:"Eligible",ACCOUNT_INACTIVE:"Account disabled",
+    EMPLOYMENT_INELIGIBLE:"Employment ineligible",REACTIVATION_REQUIRED:"Reactivation required",
+    ACCOUNT_CLASSIFICATION_REQUIRED:"Classification review required"};
+  return <ActionDialog title="Review employment access" context={account.full_name} busy={busy} onClose={close}
+    description="Review account and employment eligibility. Authorization applies to the displayed account and episode.">
+    {error && <p role="alert">{error}</p>}
+    {!detail && !error && <p role="status">Loading employment access…</p>}
+    {detail && <>
+      <p>Account category: {detail.category}</p>
+      <p>Administrative account: <Status tone={detail.account_active ? "success" : "neutral"}>{detail.account_active ? "Active" : "Disabled"}</Status></p>
+      <p>Employment eligibility: <Status state={detail.eligibility}>{labels[detail.eligibility] ?? detail.eligibility}</Status></p>
+      <p><Status state={detail.code}>Application access: {labels[detail.code] ?? detail.code}</Status></p>
+      {rehire && <p>HR records the new employment episode. Review it here and independently authorize reactivation before access resumes.</p>}
+      {detail.code === "EMPLOYMENT_INELIGIBLE" && <p>HR must review employment dates and eligibility. Account activation alone cannot grant application access.</p>}
+      {detail.episode_id != null && <p>Current episode #{detail.episode_id}</p>}
+      {canAuthorize && <form onSubmit={submit}>
+        {technical && <p>Review the account's purpose and employment history before authorizing exclusive technical use.</p>}
+        {rehire && !detail.account_active && <label><input type="checkbox" checked={restore}
+          onChange={event => setRestore(event.target.checked)} /> Explicitly restore administrative account activity</label>}
+        <label>Authorization reason<textarea required maxLength={500} value={reason}
+          onChange={event => setReason(event.target.value)} /></label>
+        <DialogActions busy={busy}><button disabled={busy || !reason.trim() || Boolean(rehire && !detail.account_active && !restore)}>
+          {rehire ? "Authorize episode reactivation" : "Authorize technical account"}</button></DialogActions>
+      </form>}
+    </>}
+    <button type="button" disabled={busy} onClick={() => { setDetail(undefined); setError(""); setRevision(value=>value+1); }}>Refresh access</button>
+    {!canAuthorize && <DialogActions busy={busy}><button type="button" onClick={close}>Close access review</button></DialogActions>}
+  </ActionDialog>;
+}
+
 function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -86,7 +163,7 @@ function ImportRows({ rows }: { rows: Row[] }) {
       <thead><tr><th scope="col">Row</th><th scope="col">Name or email</th><th scope="col">Role</th><th scope="col">Result</th></tr></thead>
       <tbody>{rows.slice(page * 25, (page + 1) * 25).map((row, index) => (
         <tr key={`${row.row}:${index}`}><td>{row.row}</td><td>{row.full_name ? `${row.full_name} · ${row.email}` : row.email}</td>
-          <td>{row.role}</td><td>{row.status}{row.message && ` · ${row.message}`}</td></tr>
+          <td>{row.role}</td><td><Status state={row.status}>{row.status}</Status>{row.message && ` · ${row.message}`}</td></tr>
       ))}</tbody>
     </table></div>
     <div className="account-actions">
@@ -97,6 +174,7 @@ function ImportRows({ rows }: { rows: Row[] }) {
 }
 
 export default function AccountAdministration({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
+  const [accessAccount,setAccessAccount] = useState<Account>();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [tab, setTab] = useState<Tab>("accounts");
@@ -214,7 +292,7 @@ export default function AccountAdministration({ employee, onLogout }: { employee
     <main className="account-administration">
     <header className="account-heading">
       <h1>Account administration</h1>
-      <p>Manage access, provision accounts, and import employees.</p>
+      <p>Manage account activation, employment access and HR-approved account linkage.</p>
     </header>
     <div role="tablist" aria-label="Administration sections" className="account-actions account-tabs">
       {tabs.map(({ id, label }, index) => <button key={id} type="button" role="tab" id={`account-tab-${id}`}
@@ -239,6 +317,7 @@ export default function AccountAdministration({ employee, onLogout }: { employee
       {tab === "account-handoffs" && <AccountHandoffReview />}
     </section>
     <section id="accounts" className="account-panel" role="tabpanel" aria-labelledby="account-tab-accounts" hidden={tab !== "accounts"}>
+      <p>Find linked or standalone accounts here. Open Review employment access to inspect eligibility and authorize a rehire when required.</p>
       <form className="account-actions account-toolbar" onSubmit={event => {
         event.preventDefault();
         setFilter(search.trim());
@@ -255,18 +334,25 @@ export default function AccountAdministration({ employee, onLogout }: { employee
       {listError && <p role="alert">{listError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry list</button></p>}
       {!result && !listError && <p role="status">Loading accounts…</p>}
       {result && <>
-        <div className="account-table"><table>
+        <div className="account-table account-directory"><table>
         <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th></tr></thead>
         <tbody>{result.accounts.map(account => <tr key={account.id}>
-          <td>{account.full_name}</td><td>{account.email}</td><td>{account.role}</td>
+          <td>{account.full_name}</td><td>{account.email}</td><td className="account-role">{account.role}</td>
           <td><div className="account-row-status">{account.pending_activation ? <>
-            <span className="account-badge">Pending activation</span><button type="button" disabled={busy} onClick={() => void run(async () => {
+            <Status state="pending_activation">Pending activation</Status>
+            <DialogTrigger onClose={() => setFailure("")} title="Renew code" context={account.full_name + " · " + account.email} busy={busy}
+              description="Issue a new activation code and invalidate the previous code.">
+              {failure && <p role="alert">{failure}</p>}
+              <DialogActions busy={busy}><button type="button" disabled={busy} onClick={() => void run(async () => {
               const activation = await request<Activation>(`/${account.id}/activation`, { method: "POST" });
               setIssued({ tab: "accounts", activation });
               setShowCode(true);
+              setRefresh(value => value + 1);
               setNotice("New activation code issued. The previous code is invalid.");
-            })}>Renew code</button>
-          </> : <span className="account-badge" data-active={account.is_active}>{account.is_active ? "Active" : "Inactive"}</span>}</div></td>
+            })}>Issue new code</button></DialogActions></DialogTrigger>
+          </> : <Status tone={account.is_active ? "success" : "neutral"}>{account.is_active ? "Active" : "Inactive"}</Status>}
+          {result.employment_access_available && <button type="button" onClick={() => setAccessAccount(account)}>Review employment access</button>}
+          </div></td>
         </tr>)}</tbody>
         </table>{result.accounts.length === 0 && <p>No matching accounts.</p>}</div>
         <div className="account-list-footer">
@@ -276,9 +362,15 @@ export default function AccountAdministration({ employee, onLogout }: { employee
         </div>
       </>}
       {tab === "accounts" && credential}
+      {accessAccount && tab === "accounts" && <EmploymentAccessPanel key={accessAccount.id} account={accessAccount}
+        ownId={employee.id} close={() => setAccessAccount(undefined)} onSaved={() => setRefresh(value=>value+1)} />}
     </section>
     <section id="create-account" className="account-panel" role="tabpanel" aria-labelledby="account-tab-create-account" hidden={tab !== "create-account"}>
       <h2>Create account</h2>
+      <p>For a verified HR personnel record, use Account handoffs to provision or link the account. Manual provisioning creates an account directly. Activation and employment eligibility are separate.</p>
+      <DialogTrigger title="Provision account" busy={busy} key={refresh}
+        description="Create an account and issue its private activation code. Employment eligibility is checked separately."
+        onClose={() => { setRole("employee"); setFailure(""); }}>
       <form onSubmit={create}>
         <div className="account-fields">
           <label>Full name<input name="name" required maxLength={150} /></label>
@@ -290,12 +382,14 @@ export default function AccountAdministration({ employee, onLogout }: { employee
         </div>
         <label className="account-check"><input name="active" type="checkbox" defaultChecked /> Enable sign-in after activation</label>
         {role === "admin" && <label className="account-check"><input name="confirm" type="checkbox" required /> Grant administrator access</label>}
-        <button className="account-primary" type="submit" disabled={busy}>Create account</button>
-      </form>
+        {feedbackTab === tab && failure && <p role="alert">{failure}</p>}
+        <DialogActions busy={busy}><button type="submit" disabled={busy}>Create account</button></DialogActions>
+      </form></DialogTrigger>
       {tab === "create-account" && credential}
     </section>
     <section id="bulk-accounts" className="account-panel" role="tabpanel" aria-labelledby="account-tab-bulk-accounts" hidden={tab !== "bulk-accounts"}>
       <h2>Import accounts</h2>
+      <p>Preview and validate the file before confirming. Imported accounts still require activation and eligible access. Use HR handoffs for verified personnel linkage.</p>
       <p>Preview a CSV or XLSX file before confirming. Activation codes expire after 48 hours. Share them privately.</p>
       <div className="account-actions account-import-actions">
         <button type="button" disabled={busy} onClick={() => downloadFrom("/import/template", "skillpool-accounts-template.csv")}>Download template</button>

@@ -12,14 +12,16 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 # [END] AUTH-IMPORTS-002
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pwdlib import PasswordHash
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 # [START] AUTH-IMPORTS-001: Modular authentication dependencies
 
 from app.core.database import SessionLocal
 from app.core.authorization import Permission, enforce_permission
-from app.core.security import create_access_token, decode_access_token
+from app.core.security import create_access_token, decode_access_claims
+from app.modules.employment_authority import account_access, reporting_corrections_available
 
 # Existing models and schemas remain in backend/ for now.
 from app.shared.models import Employee
@@ -42,9 +44,36 @@ def get_db():
 
 
 INACTIVE_ACCOUNT = {"code": "ACCOUNT_INACTIVE", "message": "Employee account is inactive"}
+ACCESS_ERRORS = {
+    "ACCOUNT_INACTIVE": INACTIVE_ACCOUNT,
+    "EMPLOYMENT_INELIGIBLE": {"code": "EMPLOYMENT_INELIGIBLE", "message": "Application access requires current eligible employment."},
+    "REACTIVATION_REQUIRED": {"code": "REACTIVATION_REQUIRED", "message": "Administrator authorization for the current employment episode is required."},
+    "ACCOUNT_CLASSIFICATION_REQUIRED": {"code": "ACCOUNT_CLASSIFICATION_REQUIRED", "message": "Account employment or technical authorization needs review."},
+    "EMPLOYMENT_SESSION_EXPIRED": {"code": "EMPLOYMENT_SESSION_EXPIRED", "message": "Sign in again for the current employment episode."},
+}
+
+
+def require_account_access(db, employee):
+    decision = account_access(db, employee)
+    if decision.code != "ELIGIBLE":
+        raise HTTPException(403, detail=ACCESS_ERRORS[decision.code])
+    return decision
 
 
 # [START] AUTH-003: Authenticate employee credentials
+def profile_response(db: Session, employee: Employee) -> EmployeeResponse:
+    """Validate stored fields before FastAPI serializes a profile or login."""
+    try:
+        profile = EmployeeResponse.model_validate(employee)
+    except ValidationError:
+        raise HTTPException(
+            status_code=409,
+            detail="Your stored account details need correction. Contact an administrator.",
+        ) from None
+    profile.reporting_corrections_available = reporting_corrections_available(db) or None
+    return profile
+
+
 @router.post("/login", response_model=LoginResponse)
 def login_employee(
     data: EmployeeLogin,
@@ -74,18 +103,14 @@ def login_employee(
     ):
         raise invalid_credentials
 
-    if not employee.is_active:
-        raise HTTPException(
-            status_code=403,
-            detail=INACTIVE_ACCOUNT,
-        )
-
-    access_token = create_access_token(employee.id)
+    decision = require_account_access(db, employee)
+    access_token = create_access_token(employee.id, episode_id=decision.episode_id)
+    profile = profile_response(db, employee)
     response.headers["Cache-Control"] = "no-store"
 
     return {
         "message": "Login successful",
-        "employee": employee,
+        "employee": profile,
         "access_token": access_token,
         "token_type": "bearer",
     }
@@ -111,7 +136,7 @@ def get_current_employee(
         raise unauthorized
 
     try:
-        employee_id = decode_access_token(credentials.credentials)
+        employee_id, episode_id = decode_access_claims(credentials.credentials)
     except ValueError:
         raise unauthorized
 
@@ -120,11 +145,13 @@ def get_current_employee(
     if employee is None:
         raise unauthorized
 
-    if not employee.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=INACTIVE_ACCOUNT,
-        )
+    decision = require_account_access(db, employee)
+    if decision.episode_id is not None:
+        reactivated = db.scalar(text("""
+            SELECT EXISTS (SELECT FROM hr_episode_access_authorizations WHERE episode_id=:episode)
+        """), {"episode":decision.episode_id})
+        if (reactivated or episode_id is not None) and episode_id != decision.episode_id:
+            raise HTTPException(403, detail=ACCESS_ERRORS["EMPLOYMENT_SESSION_EXPIRED"])
 
     return employee
 # [END] AUTH-005
@@ -142,9 +169,10 @@ def require_permission(permission: Permission, *, detail: str = "Permission deni
 @router.get("/me", response_model=EmployeeResponse)
 def get_my_profile(
     current_employee: Employee = Depends(require_permission(Permission.IDENTITY_READ)),
+    db: Session = Depends(get_db),
 ):
     """Return the currently authenticated employee's profile."""
-    return current_employee
+    return profile_response(db, current_employee)
 
 
 @router.post("/activate", status_code=204)

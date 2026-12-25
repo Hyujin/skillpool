@@ -1,8 +1,10 @@
+import { Status } from "../../components/Status";
+import { ActionDialog, DialogActions } from "../../components/ActionDialog";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
-import { exceptionLabels as labels, focusHeading, type ExceptionKind } from "./employmentPresentation";
+import { exceptionLabels as labels, type ExceptionKind } from "./employmentPresentation";
 
 type Cursor = { cursor: number; after_kind: ExceptionKind };
 type Item = {
@@ -89,19 +91,21 @@ export default function ReconciliationExceptions() {
         <div><Link aria-describedby={`exception-${item.personnel_id}-${item.kind}`}
           to={`/hr?section=employment&id=${item.personnel_id}&context=${item.kind}`}>{item.display_name}</Link>
           <p id={`exception-${item.personnel_id}-${item.kind}`}>{labels[item.kind]}</p>
-          {item.acknowledged && <p>Review recorded{item.acknowledged_at &&
+          {!item.acknowledged && <Status tone="attention">Review required</Status>}
+          {item.acknowledged && <p><Status tone="success">Review recorded</Status>{item.acknowledged_at &&
             ` · ${new Date(item.acknowledged_at).toLocaleString()}`}</p>}
         </div>
         {!item.acknowledged && <button type="button" disabled={busy} onClick={() => {
           setError(""); setSelected(item);
         }}>Record review</button>}
       </li>)}</ul>}
-    {selected && <form className="hr-fields" onSubmit={submit}>
-      <h3 ref={focusHeading} tabIndex={-1}>{labels[selected.kind]} · {selected.display_name}</h3>
+    {selected && <ActionDialog title={labels[selected.kind]} context={selected.display_name} busy={busy}
+      description={labels[selected.kind] + ". Record your review without changing employment history."}
+      onClose={() => setSelected(undefined)}><form onSubmit={submit}>
+      {error && <p role="alert">{error}</p>}
       <label>Review note<textarea name="reason" required maxLength={500} /></label>
-      <button disabled={busy}>Save review</button>
-      <button type="button" disabled={busy} onClick={() => setSelected(undefined)}>Cancel</button>
-    </form>}
+      <DialogActions busy={busy}><button disabled={busy}>Save review</button></DialogActions>
+    </form></ActionDialog>}
     <nav className="hr-actions" aria-label="Exception pages">
       {pages.length > 1 && <button disabled={busy} onClick={() => changePage(pages.slice(0, -1))}>Previous</button>}
       {result?.next && <button disabled={busy} onClick={() => changePage([...pages, result.next])}>Next</button>}

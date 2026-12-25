@@ -4,7 +4,7 @@ Never reflect/serialize entire HR models: even sensitive columns on otherwise
 useful tables (employees, employee_employment, certifications) are not selected.
 """
 from sqlalchemy import text
-from app.modules.employment_authority import directory_eligibility
+from app.modules.employment_authority import current_job_title_sql, directory_eligibility, access_available
 
 
 FACTS = text("""
@@ -67,4 +67,8 @@ def load_facts(db, project_id, owner_id):
               WHERE p.employee_id=e.id AND daterange(episode.starts_on,episode.ends_before,'[)') @>
                     ((statement_timestamp() AT TIME ZONE 'Asia/Manila')::date)
           ) hr ON true LEFT JOIN employee_availability a"""))
+    if access_available(db):
+        statement=text(statement.text.replace("JOIN hr_employment_reconciliations r ON r.personnel_id=p.id","")
+                       .replace("'separation_date',j.separation_date,","'separation_date',j.separation_date-1,"))
+    statement = text(statement.text.replace("t.title", current_job_title_sql(db, "e.id", "t.title")))
     return db.execute(statement, {"project_id": project_id, "owner_id": owner_id}).scalar_one()

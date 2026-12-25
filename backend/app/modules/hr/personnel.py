@@ -282,6 +282,46 @@ def list_personnel(db: Db, actor: Reader, q: Annotated[str, Query(max_length=120
     return Directory(records=rows[:limit], next_cursor=rows[limit - 1].id if len(rows) > limit else None)
 
 
+@router.get("/classification-requests")
+def classification_queue(db: Db, actor: Reader,
+                         status: Literal["all", "pending", "approved", "rejected", "stale"] = "pending",
+                         view: Literal["all", "mine", "review"] = "all",
+                         department_id: Positive | None = None, before: Positive | None = None):
+    """Return only summaries visible under both current and historical scope."""
+    from app.modules.hr import classifications
+
+    ready(db)
+    if not classifications.available(db):
+        return {"records": [], "next_cursor": None}
+    rows = mappings(db, f"""
+        WITH scoped AS (
+            SELECT r.id,r.personnel_id,coalesce(account.full_name,p.prospect_name) AS display_name,
+                   r.classification,r.effective_on,r.requested_by=:actor AS mine,
+                   CASE WHEN decision.approved THEN 'approved'
+                        WHEN decision.approved IS FALSE THEN 'rejected'
+                        WHEN r.employment_version+1<>p.employment_version OR r.effective_on<:day
+                             OR episode.id IS DISTINCT FROM r.episode_id THEN 'stale'
+                        ELSE 'pending' END AS status
+            FROM hr_classification_requests r
+            JOIN hr_personnel p ON p.id=r.personnel_id
+            JOIN hr_employment_episodes e ON e.id=r.episode_id AND e.personnel_id=p.id
+            LEFT JOIN employees account ON account.id=p.employee_id
+            LEFT JOIN hr_classification_decisions decision ON decision.request_id=r.id
+            {hr_scope.scope_joins(True)}
+            WHERE p.employee_id IS DISTINCT FROM :actor AND {hr_scope.department(True)} IN ({SCOPED})
+              AND (CAST(:department AS integer) IS NULL OR {hr_scope.department(True)}=:department)
+              AND ({hr_scope.episode_visibility(True, use_personnel_alias=True)})
+              AND ({hr_scope.AUDITED_DEPARTMENTS_VISIBLE})
+              AND (CAST(:before AS integer) IS NULL OR r.id<:before)
+        )
+        SELECT * FROM scoped WHERE (:status='all' OR status=:status)
+          AND (:view='all' OR (:view='mine' AND mine) OR (:view='review' AND NOT mine AND status='pending'))
+        ORDER BY id DESC LIMIT 21
+    """, actor=actor.id, department=department_id, day=hr_scope.today(db),
+                    status=status, view=view, before=before).all()
+    return {"records": rows[:20], "next_cursor": rows[19].id if len(rows)>20 else None}
+
+
 @router.get("/personnel/{record_id}", response_model=Details)
 def read_personnel(record_id: Positive, db: Db, actor: Reader):
     ready(db)

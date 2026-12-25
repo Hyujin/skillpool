@@ -24,6 +24,44 @@ function open(section: string) {
 }
 beforeEach(() => { fetchHr.mockReset(); });
 
+it("keeps the profile read-only and orders visible history without showing correction evidence", async () => {
+  const user = userEvent.setup();
+  fetchHr.mockImplementation(async path => {
+    if (path === "/hr/organization") return json({ departments: [], titles: [] });
+    if (path.endsWith("/employment")) return json({as_of:"2026-12-20",status:"active",historical_corrections_available:true});
+    if (path.endsWith("/onboarding")) return json({account_status:"no_account"});
+    if (path.includes("kind=events")) return json({records:[{operation:"commenced",effective_on:"2026-12-01"}]});
+    if (path.includes("kind=historical_corrections")) return json({records:[
+      {kind:"classification",recorded_at:"2026-12-05T03:00:00Z",reason:"Restricted audit evidence"},
+    ]});
+    if (path.includes("/history")) return json({records:[]});
+    return json(record);
+  });
+  open("record&id=4");
+  await screen.findByText("Employment started");
+  expect(screen.queryByRole("button", {name:"Save organization details"})).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button",{name:"History"}));
+  await screen.findByText("Corrected");
+  expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("classification correction");
+  expect(screen.queryByText("Restricted audit evidence")).not.toBeInTheDocument();
+});
+
+it("filters classification work by responsibility and authorized department", async () => {
+  const user = userEvent.setup();
+  fetchHr.mockImplementation(async path => {
+    if (path === "/hr/organization") return json({departments:[{id:2,name:"Operations"}],titles:[]});
+    return json({records:path.includes("view=mine") && path.includes("department_id=2") ? [{
+      id:12, personnel_id:4, mine:true, display_name:"Sample employee", status:"pending",
+      classification:"REGULAR", effective_on:"2026-12-23",
+    }] : [],next_cursor:null});
+  });
+  open("requests&type=classification");
+  await user.selectOptions(await screen.findByLabelText("Responsibility"), "mine");
+  await user.selectOptions(screen.getByLabelText("Department"), "2");
+  expect(await screen.findByRole("link",{name:"Sample employee"})).toHaveAttribute("href","/hr?section=employment&id=4");
+  expect(screen.getByText(/Submitted by me · pending/)).toBeInTheDocument();
+});
+
 it("shows the issued employee number on personnel detail without replacing the intake reference", async () => {
   fetchHr.mockImplementation(async path => path === "/hr/organization"
     ? json({ departments: [], titles: [] })
@@ -78,11 +116,13 @@ it("reloads official identity after a conflict and submits no automatic retry", 
     const user = userEvent.setup();
     open("record&id=4");
     await user.click(await screen.findByRole("button", { name: "Official identity" }));
+    await user.click(await screen.findByText("Edit legal name"));
     const fullName = await screen.findByLabelText("Full legal name");
     await user.clear(fullName);
     await user.type(fullName, "My change");
     await user.click(screen.getByRole("button", { name: "Save official identity" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Record changed");
+    await user.click(await screen.findByText("Edit legal name"));
     expect(await screen.findByDisplayValue("New verified facts")).toBeInTheDocument();
     expect(fetchHr.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
   } finally {
@@ -255,10 +295,10 @@ it("shows authorized employment history during an organization outage and retrie
   expect(await screen.findByRole("heading", { name: record.display_name })).toBeInTheDocument();
   await user.click(screen.getByRole("link", { name: "Manage employment" }));
   expect(await screen.findByText("Start 2026-12-01")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Change placement" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Change department or position" })).not.toBeInTheDocument();
   catalogAvailable = true;
   await user.click(screen.getByRole("button", { name: "Retry organization" }));
-  expect(await screen.findByRole("button", { name: "Change placement" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Change department or position" })).toBeInTheDocument();
   expect(screen.getByText("Start 2026-12-01")).toBeInTheDocument();
 });
 
@@ -337,4 +377,29 @@ it("returns to the first authorized page when the restored cursor no longer has 
   expect(await screen.findByRole("link", { name: record.display_name })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
   expect(screen.getByLabelText("Search personnel")).toHaveValue("Fictional");
+});
+
+it("keeps review previews scoped and avoids claiming a partially read queue is clear", async () => {
+  fetchHr.mockImplementation(async path => {
+    if (path === "/hr/organization") return json({ departments: [], titles: [] });
+    if (path === "/hr/reconciliation-exceptions") return json({
+      records: [{ display_name: "Reviewed person", acknowledged: true }],
+      next: { cursor: 9, after_kind: "history_corrected" },
+    });
+    if (path === "/hr/classification-requests?status=pending&view=review") {
+      return json({ records: [{ display_name: "Review candidate" }], next_cursor: null });
+    }
+    if (path === "/hr/personnel?limit=5") return json({
+      records: [{ ...record, employment_status: "scheduled" }], next_cursor: 8,
+    });
+    return json({ records: [], next_cursor: null });
+  });
+  open("overview");
+  expect(await screen.findByText("Review candidate")).toBeInTheDocument();
+  expect(screen.getByText("See more requests")).toBeInTheDocument();
+  expect(screen.queryByText("Reviewed person")).toBeNull();
+  expect(screen.getByRole("link", { name: "Classification approvals" }))
+    .toHaveAttribute("href", "/hr?section=requests&type=classification&view=review");
+  expect(screen.getAllByRole("link", { name: record.display_name }).map(link => link.getAttribute("href")))
+    .toContain("/hr?section=employment&id=4");
 });

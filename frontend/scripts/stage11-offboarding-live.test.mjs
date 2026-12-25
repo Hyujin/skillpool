@@ -22,8 +22,8 @@ test("HR records notice and correction while the project manager records handove
     await hr.getByRole("link", { name: "Personnel", exact: true }).click();
     await hr.getByRole("link", { name: "Fictional offboarding employee", exact: true }).click();
     await hr.getByRole("link", { name: "Manage employment" }).click();
-    hr.once("dialog", dialog => dialog.accept());
     await hr.getByRole("button", { name: "Confirm HR employment authority" }).click();
+    await hr.getByRole("button", { name: "Use verified HR employment" }).click();
     await hr.getByText(/Verified HR employment/).waitFor();
     await hr.getByRole("button", { name: "Record resignation notice" }).click();
     const day = await hr.getByLabel("Notice received on").getAttribute("max");
@@ -31,7 +31,7 @@ test("HR records notice and correction while the project manager records handove
     const relativeDay = (offset) => new Date(Date.parse(day) + offset * 86400000).toISOString().slice(0, 10);
     await hr.getByLabel("Notice received on").fill(day);
     await hr.getByLabel("First day no longer employed", { exact: true }).fill(relativeDay(3));
-    await hr.getByLabel("Justification").fill("Private fictional offboarding reason.");
+    await hr.getByLabel("Justification", {exact:true}).fill("Private fictional offboarding reason.");
     hr.once("dialog", dialog => dialog.accept());
     await hr.getByRole("button", { name: "Record resignation notice", exact: true }).last().click();
     await hr.getByText(`Resignation notice received ${day}.`).waitFor();
@@ -93,6 +93,7 @@ test("HR records notice and correction while the project manager records handove
     await hr.getByRole("heading", { name: "Correct separation category", exact: true }).waitFor({ state: "hidden" });
     await hr.getByLabel("History view").selectOption("historical_corrections");
     await hr.getByText("Verified recorded separation category.", { exact: true }).waitFor();
+    await hr.getByRole("link", { name: "Requests & Approvals", exact:true }).first().click();
     await hr.getByRole("link", { name: "Reconciliation exceptions" }).click();
     const exception = hr.getByRole("listitem").filter({ hasText: "Historical correction needs review" });
     await exception.getByRole("button", { name: "Record review" }).click();

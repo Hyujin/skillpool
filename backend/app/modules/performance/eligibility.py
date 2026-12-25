@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 
 from app.core.authorization import Permission, enforce_permission, has_permission, privileged_roles_for
-from app.modules.employment_authority import EmploymentAuthority
+from app.modules.employment_authority import EmploymentAuthority, workforce_access
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignments import rows
 
@@ -37,19 +37,39 @@ def require_authority_schema(db):
 
 def employment_record(db, actor, *, reconciled=False):
     return select_one(db, """
-        SELECT h.hire_date,h.separation_date,h.reporting_manager_id,d.reviewer_id AS designated_reviewer_id
+        SELECT e.id AS subject_id,h.hire_date,h.separation_date,h.reporting_manager_id,d.reviewer_id AS designated_reviewer_id
         FROM employees e LEFT JOIN employee_employment h ON h.employee_id=e.id
         LEFT JOIN ppr_individual_reviewers d ON d.subject_id=e.id
         WHERE e.id=:actor AND (h.employee_id IS NOT NULL OR :reconciled)
     """, actor=actor, reconciled=reconciled)
 
 
-def individual_authority(employment, track):
-    if track == "manager":
-        return employment.designated_reviewer_id, "line_manager"
-    if employment.designated_reviewer_id is not None:
-        return employment.designated_reviewer_id, "designated_reviewer"
-    return employment.reporting_manager_id, "reporting_manager"
+def individual_authority(db, employment, track, period_end):
+    designated = employment.designated_reviewer_id
+    designation_authority = "line_manager" if track == "manager" else "designated_reviewer"
+    if designated is not None and designated != employment.subject_id:
+        authorized = select_one(db, """
+            SELECT id FROM employees WHERE id=:id AND is_active
+            AND lower(role)=ANY(CAST(:roles AS text[]))
+        """, id=designated, roles=REVIEWER_ROLES)
+        authority = EmploymentAuthority(db, designated)
+        if authorized and workforce_access(db,designated) and workforce_access(db,designated,period_end) and (not authority.reconciled or authority.covers(period_end, period_end)):
+            return designated, designation_authority
+    subject_authority = EmploymentAuthority(db, employment.subject_id)
+    official = subject_authority.reporting_manager(period_end)
+    if official is not None:
+        manager = select_one(db, "SELECT id FROM employees WHERE id=:id AND is_active AND lower(role)='manager'", id=official)
+        if manager and official != employment.subject_id and workforce_access(db,official) and workforce_access(db,official,period_end) and EmploymentAuthority(db, official).reporting_manager_eligible_on(period_end):
+            return official, "reporting_manager"
+        return None, "reporting_manager"
+    if subject_authority.official_reporting_defined(period_end):
+        return None, "reporting_manager"
+    # Preserve the existing designated-only manager track and fail-closed
+    # legacy behavior when an explicit designation has become invalid.
+    if designated is not None or track == "manager":
+        return None, designation_authority
+    fallback=employment.reporting_manager_id
+    return (fallback if fallback is not None and workforce_access(db,fallback) and workforce_access(db,fallback,period_end) else None), "reporting_manager"
 
 
 def overlaps(employment, start, end):
@@ -91,7 +111,7 @@ def reviewer(db, employee_id, subject_id, authority=None):
     result = select_one(db, """
         SELECT id FROM employees WHERE id=:id AND is_active AND lower(role)=ANY(CAST(:reviewer_roles AS text[]))
     """, id=employee_id, reviewer_roles=ASSIGNMENT_REVIEWER_ROLES if authority == "project_manager" else REVIEWER_ROLES)
-    if result is None:
+    if result is None or not workforce_access(db,employee_id):
         fail(409, "An active and authorized reviewer must be designated before continuing.")
     return result.id
 
@@ -146,10 +166,11 @@ def available_options(db, actor):
     reviewer_roles = {row.id: row.role for row in rows(db, """
         SELECT id,lower(role) AS role FROM employees
         WHERE is_active AND lower(role)=ANY(CAST(:reviewer_roles AS text[])) AND id<>:actor
-    """, actor=actor.id, reviewer_roles=REVIEWER_ROLES)}
+    """, actor=actor.id, reviewer_roles=REVIEWER_ROLES) if workforce_access(db,row.id)}
     reviewer_ids = reviewer_roles.keys()
-    eligible_tracks = [track for track in individual_tracks
-                       if employment and individual_authority(employment, track)[0] in reviewer_ids]
+    def eligible_tracks(end):
+        return [track for track in individual_tracks if employment and
+                individual_authority(db, employment, track, end)[0] in reviewer_ids]
     existing = {(row.track, row.project_id, row.period_key) for row in rows(db, """
         SELECT track,project_id,period_key FROM ppr_evaluations WHERE subject_id=:actor
         OR (:manager AND track='project' AND project_id IN (SELECT id FROM projects WHERE created_by=:actor AND source='manager'))
@@ -164,7 +185,7 @@ def available_options(db, actor):
             continue
         start, end = period(year, quarter)
         equivalents = equivalent_review_keys(key)
-        available_tracks = [track for track in eligible_tracks if eligible_period(start, end)
+        available_tracks = [track for track in eligible_tracks(end) if eligible_period(start, end)
                             and all((track, None, alias) not in existing for alias in equivalents)]
         eligible_projects = [p.id for p in projects if p.start_date and p.start_date <= min(end, today)
                              and (p.end_date is None or p.end_date >= max(start, p.start_date))
@@ -182,7 +203,7 @@ def available_options(db, actor):
     if today <= end:
         equivalents = equivalent_review_keys(key)
         personal_start = fiscal_quarter(year, 1)[0] if authority.reconciled and quarter == 4 else start
-        available_tracks = [track for track in eligible_tracks if eligible_period(personal_start, end)
+        available_tracks = [track for track in eligible_tracks(end) if eligible_period(personal_start, end)
                             and all((track, None, alias) not in existing for alias in equivalents)]
         staffed = staffed_project_ids(db, actor.id, start, today) if projects else set()
         eligible_projects = [p.id for p in projects if p.id in staffed and p.start_date and p.start_date <= today
@@ -219,7 +240,8 @@ def available_options(db, actor):
         "periods": periods, "quarterly_assignments": quarterly_assignments,
         "employment_warning": ("No employment record is linked to your account." if employment is None else
                                "Your employment record is missing a hire date." if not authority.reconciled and employment.hire_date is None else
-                               "No active reviewer is linked to your individual reviews." if not eligible_tracks else None),
+                               "No active reviewer is linked to your individual reviews."
+                               if not eligible_tracks(today) and not any(p["individual"] for p in periods) else None),
         "admin": performance_admin(actor),
     }
 
@@ -305,5 +327,5 @@ def resolve_context(db, actor, payload, *, reconciled=False):
         fail(422, "Recorded employment must overlap this review period.")
     if fiscal and payload.quarter == 4:
         start = fiscal_quarter(payload.year, 1)[0]
-    reviewer_id, authority = individual_authority(employment, track)
+    reviewer_id, authority = individual_authority(db, employment, track, end)
     return reviewer_id, authority, None, None, None, key, start, end

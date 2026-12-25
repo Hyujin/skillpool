@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import type { Employee } from "../App";
 import ThemeControl from "./ThemeControl";
 import WorkspaceBrand from "./WorkspaceBrand";
+import { ReportingNotices } from "../features/hr/ReportingCorrections";
 import "./WorkspaceShell.css";
 
 const icons = {
@@ -138,6 +139,7 @@ export default function WorkspaceShell({ employee, workspace, groups, onLogout, 
               try { localStorage.setItem("skillpool-sidebar", next ? "collapsed" : "expanded"); } catch { /* Session-only preference. */ }
             }}><SymbolIcon icon="panel" /></button>
           <span className="workspace-current">{workspace}</span>
+          {employee.reporting_corrections_available && <ReportingNotices key={employee.id} />}
           <ThemeControl />
         </div>
       </header>

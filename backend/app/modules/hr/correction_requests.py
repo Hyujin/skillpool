@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.core.authorization import Permission
 from app.modules.auth.router import require_permission
-from app.modules.hr import employee_numbers, official_identity as identity, scope
+from app.modules.hr import classifications, employee_numbers, official_identity as identity, scope
 from app.modules.hr.personnel import (
     Db, Input, Positive, PrivateRoute, Reader, Writer, apply_official_identity, identity_record, lock_actor,
 )
@@ -26,6 +26,7 @@ State = Literal["pending", "approved", "rejected"]
 
 
 class OfficialRecord(BaseModel):
+    classification_periods: list[classifications.Period] | None = Field(default=None, exclude_if=lambda v: v is None)
     legal_identity: identity.LegalIdentity | None
     revision_id: int | None
     verification_status: Literal["verified", "rejected", "unverified"]
@@ -138,6 +139,7 @@ def self_record(db: Db, actor: Self, before: Positive | None = None, limit: Anno
         ORDER BY id DESC LIMIT :limit
     """), dict(person=person.id, employee=actor.id, before=before, limit=limit+1)).mappings().all()
     record = OfficialRecord(**authoritative, as_of=day, legal_identity=legal_name(current),
+        classification_periods=classifications.periods(db, person.id) if classifications.available(db) else None,
         revision_id=current.id if current else None, verification_status=evidence.outcome if evidence else "unverified",
         personnel_reference=person.intake_reference, employee_number=employee_numbers.issued_number(db, person.id))
     return SelfRecord(record=record, requests=[correction(row,current) for row in rows[:limit]],

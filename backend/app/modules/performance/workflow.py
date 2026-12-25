@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from json import dumps
 
-from app.modules.employment_authority import EmploymentAuthority
+from app.modules.employment_authority import EmploymentAuthority, lock_reporting_graph, workforce_access
 from app.modules.manager.assignment_lifecycle import today_in_manila
 from app.modules.manager.assignments import rows
 
@@ -83,6 +83,7 @@ def audit(db, record_id, actor_id, action, before, after, details):
 
 def create_evaluation(payload, db, actor):
     require_authority_schema(db)
+    lock_reporting_graph(db)
     select_one(db, "SELECT id FROM employees WHERE id=:id FOR UPDATE", id=actor.id)
     employment_authority = EmploymentAuthority(db, actor.id)
     assigned, authority, project_id, project_name, assignment_id, key, start, end = resolve_context(
@@ -111,8 +112,14 @@ def create_evaluation(payload, db, actor):
         project=project_id, project_name=project_name, assignment=assignment_id, key=key, start=start, end=end)
     if not result:
         fail(409, "An evaluation already exists for this period.")
-    audit(db, result.id, actor.id, "created", None, "DRAFT",
-          {"reviewer_id": reviewer_id, "authority": authority})
+    evidence = {"reviewer_id": reviewer_id, "authority": authority}
+    if authority == "reporting_manager" and assignment_id is None and project_id is None:
+        reporting = employment_authority.reporting_assignment(end)
+        if reporting and reporting.reporting_manager_id == reviewer_id:
+            evidence["reporting_assignment_id"] = reporting.id
+            if getattr(reporting, "correction_id", None):
+                evidence["reporting_correction_id"] = reporting.correction_id
+    audit(db, result.id, actor.id, "created", None, "DRAFT", evidence)
     db.commit()
     return {"id": result.id}
 
@@ -161,6 +168,15 @@ def review_terms(record, review):
     return ("ADJUSTMENT_PENDING_RESPONSE" if changed else "FINAL_REVIEW"), review.model_dump(mode="json")
 
 
+def reporting_review_origin(db, evaluation_id):
+    return select_one(db, """
+        SELECT details->>'reporting_assignment_id' AS reporting_assignment_id,
+               details->>'reporting_correction_id' AS reporting_correction_id
+        FROM ppr_audit_events WHERE evaluation_id=:id AND action IN ('created','reassign','amendment_created')
+        ORDER BY id DESC LIMIT 1
+    """, id=evaluation_id)
+
+
 def amend(db, record, actor, payload):
     require_state(record, LOCKED)
     note = require_note(payload)
@@ -173,7 +189,13 @@ def amend(db, record, actor, payload):
     """, id=record.id)
     if not result:
         fail(409, "This evaluation already has an amendment.")
-    audit(db, result.id, actor.id, "amendment_created", None, "DRAFT", {"reason": note, "original": record.id})
+    evidence = {"reason": note, "original": record.id}
+    origin = reporting_review_origin(db, record.id)
+    if origin and origin.reporting_assignment_id:
+        evidence["reporting_assignment_id"] = int(origin.reporting_assignment_id)
+        if origin.reporting_correction_id:
+            evidence["reporting_correction_id"] = int(origin.reporting_correction_id)
+    audit(db, result.id, actor.id, "amendment_created", None, "DRAFT", evidence)
     db.commit()
     return {"id": result.id}
 
@@ -231,6 +253,7 @@ def apply_transition(evaluation_id, payload, db, actor):
         require_admin(actor)
         if payload.reviewer_id == actor.id:
             fail(403, "Administrators cannot assign themselves as reviewer.")
+    lock_reporting_graph(db)
     record = get_record(db, evaluation_id, actor, lock=True, administer=action == "reassign")
     if action == "reassign":
         require_independent_reviewer_change(db, actor.id, record.subject_id, record.project_id, record.reviewer_id)
@@ -240,8 +263,16 @@ def apply_transition(evaluation_id, payload, db, actor):
         if actor.id != record.subject_id:
             fail(403, "Only the assessment author can perform this action.")
     elif action != "reassign" and (actor.id != record.reviewer_id or actor.id == record.subject_id or not reviewer_account(actor)
+                                   or not workforce_access(db,actor.id)
                                    or (record.track == "employee" and record.assignment_id is not None and not manager_account(actor))):
         fail(403, "Only the designated reviewer can perform this action.")
+    if action not in {"save", "respond", "reassign"} and record.reviewer_authority == "reporting_manager":
+        # Keep the reviewer selected at creation. If their employment no longer
+        # qualifies for that period, use the existing explicit reassignment flow.
+        origin = reporting_review_origin(db, record.id)
+        if origin and origin.reporting_assignment_id and not EmploymentAuthority(
+                db, record.reviewer_id).reporting_manager_eligible_on(record.period_end):
+            fail(409, "The recorded reporting reviewer is no longer eligible for this evaluation period. Contact a performance administrator.")
     today = today_in_manila()
     schedule = effective_fiscal_dates(db, record)
     late = schedule is not None and late_submission(db, record.id)

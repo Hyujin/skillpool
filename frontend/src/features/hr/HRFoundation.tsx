@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { Status } from "../../components/Status";
+import { ActionDialog, DialogActions, DialogTrigger, RecordContext } from "../../components/ActionDialog";
+import { HRViewer } from "./HRActor";
+import { useContext, useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { authFetch } from "../../api/authFetch";
-import { PersonnelOnboarding } from "./Onboarding";
-import EmploymentLifecycle from "./EmploymentLifecycle";
+import { ApplicationAccess, PersonnelOnboarding, accountLabels, type Onboarding } from "./Onboarding";
+import Timeline from "./Timeline";
+import ReportingCorrections from "./ReportingCorrections";
+import EmploymentLifecycle, { type Summary, type ReportingPage } from "./EmploymentLifecycle";
 import ReconciliationExceptions from "./ReconciliationExceptions";
 import { HRCorrectionQueue } from "./IdentityCorrections";
 import OfficialIdentity, { OfficialNameFields } from "./OfficialIdentity";
 import { readLegalIdentity } from "./officialName";
-import { employmentStatuses, exceptionLabels, focusHeading, lastEmployedDay, type ExceptionKind } from "./employmentPresentation";
+import { businessDate, businessLabel, employmentStatuses, exceptionLabels, focusHeading, type ExceptionKind } from "./employmentPresentation";
 
 type Choice = { id: number; name: string };
 type Unit = Choice & { department_id: number; is_active: boolean; version: number };
@@ -90,9 +95,31 @@ function Options({ choices }: { choices: Choice[] }) {
   return <>{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</>;
 }
 
+function ReviewPreview({ title, path, destination }: {
+  title: string; path: string; destination: string;
+}) {
+  const queue = useResource<{
+    records: { display_name: string; acknowledged?: boolean }[];
+    next_cursor?: number | null; next?: { cursor: number; after_kind: string } | null;
+  }>(path);
+  const first = queue.data?.records?.find(item => !item.acknowledged);
+  return <div>
+    <Link to={destination}>{title}</Link>
+    {!queue.data?.records ? <Feedback error={queue.data ? "Unable to read this queue." : queue.error} retry={queue.reload} /> :
+      first ? <><Status tone="attention">Review needed</Status><span>{first.display_name}</span></> :
+        <span className="hr-muted">{queue.data.next_cursor != null || queue.data.next ? "See more requests" : "No outstanding reviews"}</span>}
+  </div>;
+}
+
 function Overview() {
   const organization = useResource<Organization>("/organization");
   const personnel = useResource<Page<Personnel>>("/personnel?limit=5");
+  const unlinked = useResource<Page<Personnel>>("/personnel?has_account=false&limit=5");
+  const upcoming = personnel.data?.records.filter(
+    (person): person is Personnel & { employment_status: "scheduled" | "separation_scheduled" } =>
+      person.employment_status === "scheduled" || person.employment_status === "separation_scheduled",
+  );
+  const checklists = unlinked.data?.records.filter(person => person.intake_reference && person.version != null);
   const departments = organization.data?.departments;
   const [chosenDepartment, setChosenDepartment] = useState("");
   const unitDepartment = chosenDepartment || String(departments?.[0]?.id ?? "");
@@ -103,11 +130,43 @@ function Overview() {
       <p>Manage personnel intake, onboarding and organizational units in your assigned departments.</p></div>
       <Link className="hr-primary" to="/hr?section=new">Create pre-employment record</Link>
     </header>
+    <section className="hr-panel hr-attention">
+      <div className="hr-heading"><h3>Reviews in your scope</h3><Link to="/hr?section=inbox">Reporting inbox</Link></div>
+      <div className="hr-queues">
+        <ReviewPreview title="Identity corrections" path="/identity-corrections?pending_only=true"
+          destination="/hr?section=requests&type=identity" />
+        <ReviewPreview title="Classification approvals" path="/classification-requests?status=pending&view=review"
+          destination="/hr?section=requests&type=classification&view=review" />
+        <ReviewPreview title="Reconciliation exceptions" path="/reconciliation-exceptions"
+          destination="/hr?section=requests&type=exceptions" />
+      </div>
+    </section>
     <div className="hr-grid">
+      <section className="hr-panel">
+        <div className="hr-heading"><h3>Onboarding</h3><Link to="/hr?section=onboarding">All checklists</Link></div>
+        <p className="hr-muted">Up to five records without a linked account</p>
+        {!checklists ? <Feedback error={unlinked.error} retry={unlinked.reload} /> :
+          <ul className="hr-records">{checklists.map(person =>
+            <li key={person.id}><Link to={"/hr?section=record&id=" + person.id + "&tab=onboarding"}>{person.display_name}</Link>
+              <span className="hr-muted">{person.department_name}</span></li>)}
+            {!checklists.length &&
+              <li>No available checklists in this preview.</li>}</ul>}
+      </section>
+      <section className="hr-panel">
+        <h3>Upcoming employment events</h3>
+        <p className="hr-muted">Scheduled changes in the personnel preview</p>
+        {!upcoming ? <Feedback error={personnel.error} retry={personnel.reload} /> :
+          upcoming.length ? <ul className="hr-records">{upcoming.map(person =>
+            <li key={person.id}><Link to={"/hr?section=employment&id=" + person.id}>{person.display_name}</Link>
+              <Status state={person.employment_status}>{employmentStatuses[person.employment_status]}</Status></li>)}</ul>
+            : <p>No scheduled changes in this preview.</p>}
+      </section>
+    </div>
+    <div className="hr-grid hr-scope">
       <section className="hr-panel">
         <h3>Authorized departments</h3>
         {!departments ? <Feedback error={organization.error} retry={organization.reload} /> : <>
-          <p className="hr-metric">{departments.length}</p>
+          <p className="hr-muted">{departments.length} assigned</p>
           {departments.length ? <ul>{departments.map(department => <li key={department.id}>{department.name}</li>)}</ul>
             : <p>No departments are assigned to your HR account.</p>}
         </>}
@@ -135,19 +194,19 @@ function Overview() {
   </>;
 }
 
-function PersonnelList({ records, directory }: { records: Personnel[]; directory?: DirectoryState }) {
+function PersonnelList({ records, directory, onboarding }: { onboarding?: boolean; records: Personnel[]; directory?: DirectoryState }) {
   return <ul className="hr-records">{records.map(record => <li key={record.id}>
-    <div><Link to={`/hr?section=record&id=${record.id}`} state={directory}>{record.display_name}</Link>
+    <div><Link to={`/hr?section=record&id=${record.id}${onboarding ? "&tab=onboarding" : ""}`} state={directory}>{record.display_name}</Link>
       <p className="hr-muted">{record.intake_reference && `${record.intake_reference} · `}{record.department_name}
-        {record.unit_name && ` · ${record.unit_name}`}</p></div>
+        {record.unit_name && ` · ${record.unit_name}`}{record.job_title && ` · ${record.job_title}`}</p></div>
     <div className="hr-actions">
-      {record.employment_status && <span className="hr-badge">{employmentStatuses[record.employment_status]}</span>}
-      <span className="hr-badge">{record.has_account ? "Account linked" : "No account linked"}</span>
+      {record.employment_status && <Status state={record.employment_status}>{employmentStatuses[record.employment_status]}</Status>}
+      <Status tone={record.has_account ? "success" : "neutral"}>{record.has_account ? "Account linked" : "No account linked"}</Status>
     </div>
   </li>)}</ul>;
 }
 
-function Directory() {
+function Directory({ onboarding = false }: { onboarding?: boolean }) {
   const organization = useResource<Organization>("/organization");
   const location = useLocation();
   const navigate = useNavigate();
@@ -174,8 +233,9 @@ function Directory() {
     navigate(location.pathname + location.search, { replace: true, state: { ...directory, ...changes } });
   }
   return <>
-    <header className="hr-heading"><div><h2 ref={focusHeading} tabIndex={-1}>Personnel directory</h2>
-      <p>Find prospects and linked personnel in your departments.</p></div>
+    <header className="hr-heading"><div><h2 ref={focusHeading} tabIndex={-1}>{onboarding ? "Onboarding" : "Personnel directory"}</h2>
+      <p>{onboarding ? "Open a checklist for verification, account setup and employment. Filter by account status to find unlinked records." :
+        "Only HR records in your authorized departments appear here. An account or legacy employment entry alone does not create an HR record."}</p></div>
       <Link className="hr-primary" to="/hr?section=new">Create pre-employment record</Link></header>
     <section className="hr-panel" aria-label="Personnel results">
     <form className="hr-actions" onSubmit={event => { event.preventDefault(); update({ query: search.trim(), cursors: [0] }); }}>
@@ -191,15 +251,15 @@ function Directory() {
     {organization.error && <Feedback error={organization.error} retry={organization.reload} />}
     {!data || invalidPage ? <Feedback error={invalidPage ? undefined : error} retry={reload} /> : <>
       {data.records.length === 0 ? <p>No personnel records found in your scope{query || department || status ? " for these filters." : "."}</p>
-        : <PersonnelList records={data.records} directory={directory} />}
+        : <PersonnelList records={data.records} directory={directory} onboarding={onboarding} />}
       <Pagination history={cursors} setHistory={next => update({ cursors: next })} next={data.next_cursor} />
     </>}
     </section>
   </>;
 }
 
-function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
-  organization: Organization; record?: Details; onSaved: (record: Details) => void;
+function PersonnelForm({ onCancel, organization, record, onSaved, onInvalidated }: {
+  onCancel?: () => void; organization: Organization; record?: Details; onSaved: (record: Details) => void;
   onInvalidated?: (failure: HRResponseError) => void;
 }) {
   const [department, setDepartment] = useState(String(record?.department_id ?? ""));
@@ -241,7 +301,7 @@ function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
     finally { setBusy(false); }
   }
 
-  return <form className="hr-fields hr-panel" onSubmit={submit}>
+  const form = <form className="hr-fields hr-panel" onSubmit={submit}>
     {!record && <>
       <h3>Prospect details</h3>
       <p className="hr-muted">Creating a personnel record does not create or activate a login.</p>
@@ -271,8 +331,11 @@ function PersonnelForm({ organization, record, onSaved, onInvalidated }: {
       <Options choices={organization.titles} />
     </select></label>
     {error && <p role="alert">{error}</p>}
-    <button className="hr-primary" disabled={busy}>{busy ? "Saving…" : record ? "Save organization details" : "Create record"}</button>
+    {record ? <DialogActions busy={busy}><button disabled={busy}>Save organization details</button></DialogActions> :
+      <button className="hr-primary" disabled={busy}>{busy ? "Saving…" : "Create record"}</button>}
   </form>;
+  return record && onCancel ? <ActionDialog title="Edit organization details" busy={busy} onClose={onCancel}
+    description="Save these changes directly to the personnel record.">{form}</ActionDialog> : form;
 }
 
 function RecordView({ id, organization, notice, onSaved, employment, context }: {
@@ -281,8 +344,9 @@ function RecordView({ id, organization, notice, onSaved, employment, context }: 
 }) {
   const { state } = useLocation();
   const { data, error, reload, status } = useResource<Details>(`/personnel/${encodeURIComponent(id)}`);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const [showOfficialIdentity, setShowOfficialIdentity] = useState(false);
+  const [current, setCurrent] = useState<Summary>();
+
+  const [editing, setEditing] = useState(false);
   const [scopeLost, setScopeLost] = useState(false);
   const [conflict, setConflict] = useState("");
   const onScopeLost = useCallback(() => setScopeLost(true), []);
@@ -292,54 +356,131 @@ function RecordView({ id, organization, notice, onSaved, employment, context }: 
   const backLabel = employment && !context ? "Back to personnel record"
     : context ? "Back to reconciliation exceptions" : "Back to personnel directory";
   const backLink = <Link to={back} state={state}>{backLabel}</Link>;
+  const [params, setParams] = useSearchParams();
+  const reporting = useContext(HRViewer)?.reporting_corrections_available;
+  const requested = params.get("tab") ?? "";
+  const restricted = !data?.intake_reference || data.version === null;
+  const tab = employment ? "employment" : requested === "history" || (reporting && requested === "reporting") ||
+    (!restricted && ["identity", "onboarding"].includes(requested)) ? requested : "overview";
+  const identity = useResource<Summary>(tab === "onboarding" && !scopeLost
+    ? "/personnel/" + encodeURIComponent(id) + "/employment" : null);
+  const historyReporting = reporting && (requested === "reporting" || params.get("view") === "reporting");
+  function selectTab(name: string) {
+    setParams({ section: "record", id, tab: name }, { state });
+  }
   if (scopeLost) return <>{backLink}<Feedback error="Record not found." /></>;
   if (!data) return <>{backLink}<Feedback error={error} retry={status === 404 ? undefined : reload} /></>;
-  if (employment) return <>
-    {backLink}
-    <h2 ref={focusHeading} tabIndex={-1}>{data.display_name}</h2>
-    <EmploymentLifecycle id={id} departments={organization.data?.departments} titles={organization.data?.titles}
-      context={context} onScopeLost={onScopeLost} organizationError={organization.error} retryOrganization={organization.reload} />
-  </>;
-  return <>
-    {backLink}
-    <h2 ref={focusHeading} tabIndex={-1}>{data.display_name}</h2>
+  const job = current?.placement ?? data;
+  const employmentStatus = employment ? current?.status : data.employment_status;
+  const number = current?.employee_number ?? data.employee_number;
+  const employmentUrl = `/hr?section=employment&id=${data.id}`;
+  return <RecordContext.Provider value={[data.display_name, number || data.intake_reference].filter(Boolean).join(" · ")}>
+    <div className="hr-back">{backLink}</div>
+    <header className="hr-person hr-panel">
+      <div className="hr-heading"><div>
+        <h2 ref={focusHeading} tabIndex={-1}>{data.display_name}</h2>
+        {job && <p>{[job.job_title, job.department_name, job.unit_name].filter(Boolean).join(" · ")}</p>}
+      </div>{employmentStatus && <Status state={employmentStatus}>{employmentStatuses[employmentStatus]}</Status>}</div>
+      <dl className="hr-facts">
+        {number && <div><dt>Employee number</dt><dd>{number}</dd></div>}
+        {data.intake_reference && <div><dt>Intake reference</dt><dd>{data.intake_reference}</dd></div>}
+        <div><dt>Account</dt><dd><Status tone={data.has_account ? "success" : "neutral"}>{data.has_account ? "Account linked" : "No account linked"}</Status></dd></div>
+      </dl>
+      <nav aria-label="Personnel profile" className="hr-tabs">
+        <button aria-current={tab === "overview" ? "page" : undefined} onClick={() => selectTab("overview")}>Overview</button>
+        <Link to={employmentUrl} state={state} aria-current={employment ? "page" : undefined}>Manage employment</Link>
+        {!restricted && <><button aria-current={tab === "identity" ? "page" : undefined} onClick={() => selectTab("identity")}>Official identity</button>
+        <button aria-current={tab === "onboarding" ? "page" : undefined} onClick={() => selectTab("onboarding")}>Onboarding</button></>}
+        <button aria-current={(tab === "history" || tab === "reporting") ? "page" : undefined} onClick={() => selectTab("history")}>History</button>
+      </nav>
+    </header>
     {conflict && <p role="alert">{conflict}</p>}
     {notice && <p role="status">{notice}</p>}
-    <dl className="hr-panel hr-summary">{data.intake_reference && <><dt>Intake reference</dt><dd>{data.intake_reference}</dd></>}
-      {data.employee_number && <><dt>Employee number</dt><dd>{data.employee_number}</dd></>}
-      <dt>Department</dt><dd>{data.department_name}</dd>
-      {data.employment_status && <><dt>Employment</dt><dd>{employmentStatuses[data.employment_status]}</dd></>}
-      <dt>Account</dt><dd>{data.has_account ? "Account linked" : "No account linked"}</dd></dl>
-    <h3>Organization details</h3>
-    {data.placement_managed ? <p>Manage unit and job title in the Employment workspace.</p> :
-      !organization.data ? <Feedback error={organization.error} retry={organization.reload} /> :
-      <PersonnelForm key={`${id}-${data.version}`} organization={organization.data} record={data}
-        onSaved={() => { setConflict(""); onSaved("Organization details saved."); reload(); }}
-        onInvalidated={failure => {
-          if (failure.status === 404) onScopeLost();
-          else {
-            setConflict(`${failure.message} Review the current organization details before saving again.`);
-            reload();
-          }
-        }} />}
-    <h3>Employment history</h3>
-    {data.employment_episodes.length ? <ul>{data.employment_episodes.map(episode =>
-      <li key={episode.starts_on}>Start {episode.starts_on}
-        {episode.ends_before && ` · Last employed day ${lastEmployedDay(episode.ends_before)}`}</li>)}</ul>
-      : <p>No employment episodes to display.</p>}
-    <Link to={`/hr?section=employment&id=${data.id}`} state={state}>Manage employment</Link>
-    {data.intake_reference && data.version !== null && <>
-      <button type="button" aria-expanded={showOfficialIdentity} aria-controls="personnel-official-identity"
-        onClick={() => setShowOfficialIdentity(value => !value)}>Official identity</button>
-      <div id="personnel-official-identity">
-        {showOfficialIdentity && <OfficialIdentity id={id} onChanged={reload} />}
-      </div>
-      <button type="button" aria-expanded={showOnboarding} aria-controls="personnel-onboarding"
-        onClick={() => setShowOnboarding(value => !value)}>Onboarding</button>
-      <div id="personnel-onboarding">
-        {showOnboarding && <PersonnelOnboarding id={id} version={data.version} onIdentityChanged={reload} />}
-      </div>
+    {tab === "overview" && <>
+      <ProfileSnapshot id={id} intake={!restricted} open={selectTab} />
+      {!data.placement_managed && !restricted && <>
+        <button type="button" onClick={() => setEditing(true)}>Edit organization details</button>
+        {!editing ? null : !organization.data ? <Feedback error={organization.error} retry={organization.reload} /> :
+        <PersonnelForm onCancel={() => setEditing(false)} key={`${id}-${data.version}`} organization={organization.data} record={data}
+          onSaved={() => { setEditing(false); setConflict(""); onSaved("Organization details saved."); reload(); }}
+          onInvalidated={failure => {
+            setEditing(false);
+            if (failure.status === 404) onScopeLost();
+            else { setConflict(`${failure.message} Review the current organization details before saving again.`); reload(); }
+          }} />}
+      </>}
     </>}
+    {tab === "identity" && <OfficialIdentity id={id} onChanged={reload} />}
+    {tab === "onboarding" && data.version !== null && <PersonnelOnboarding id={id} version={data.version}
+      officialStatus={identity.data?.identity_verification_status} employmentStatus={data.employment_status} onIdentityChanged={reload} />}
+    {(tab === "history" || tab === "reporting") && <>
+      {reporting && <nav className="hr-tabs" aria-label="History sections">
+        <Link to={`/hr?section=record&id=${id}&tab=history`} state={state} aria-current={!historyReporting ? "page" : undefined}>Employment history</Link>
+        <Link to={`/hr?section=record&id=${id}&tab=history&view=reporting`} state={state} aria-current={historyReporting ? "page" : undefined}>Reporting history</Link>
+      </nav>}
+      {historyReporting ? <ReportingCorrections key={id} record={id} home="/hr" /> :
+        <ProfileSnapshot id={id} intake={false} history open={selectTab} />}
+    </>}
+    {employment && <EmploymentLifecycle onSummary={setCurrent} id={id} departments={organization.data?.departments} titles={organization.data?.titles}
+      context={context} onScopeLost={onScopeLost} organizationError={organization.error} retryOrganization={organization.reload} />}
+  </RecordContext.Provider>;
+}
+
+function ProfileSnapshot({ id, intake, history, open }: {
+  id: string; intake: boolean; history?: boolean; open: (tab: string) => void;
+}) {
+  const path = "/personnel/" + encodeURIComponent(id);
+  const employment = useResource<Summary>(path + "/employment");
+  const onboarding = useResource<Onboarding>(intake ? path + "/onboarding" : null);
+  const summary = employment.data;
+  const account = onboarding.data;
+  const reporting = useResource<ReportingPage>(!history && summary?.reporting_available && summary.episode
+    ? path + "/employment/" + summary.episode.id + "/reporting" : null);
+  const {state} = useLocation();
+  if (!summary) return <Feedback error={employment.error} retry={employment.reload} />;
+  const manage = <Link to={"/hr?section=employment&id=" + id} state={state}>View employment actions</Link>;
+  if (history) return <>
+    <div className="hr-heading"><h3>Employment timeline</h3>{manage}</div>
+    <p className="hr-muted">Changes appear by effective date. Corrections use the date recorded, except reporting corrections which show the affected start date. Open employment actions for evidence and corrections.</p>
+    <Timeline path={path} summary={summary} />
+  </>;
+  return <>
+    <div className="hr-grid">
+      <section className="hr-panel"><h3>Employment at a glance</h3>
+        <dl className="hr-summary">
+          <dt>Classification</dt><dd>{summary.episode?.classification ? businessLabel(summary.episode.classification) : "Not recorded"}</dd>
+          <dt>Start date</dt><dd>{summary.episode?.starts_on ? businessDate(summary.episode.starts_on) : "Not available"}</dd>
+          <dt>Reporting manager</dt><dd>{reporting.error ? <Feedback error={reporting.error} retry={reporting.reload} /> :
+            reporting.data?.current ? reporting.data.current.manager_name : (reporting.path ? "No visible current assignment" :
+              summary.reporting_available && summary.episode ? "Loading…" : "Not available")}</dd>
+        </dl>
+        {summary.pending_classification && <p><Status tone="attention">{summary.pending_classification.can_review ? "Review requested" : "Awaiting independent review"}</Status> · {summary.pending_classification.classification}</p>}
+        {summary.staffing_followup && <p><Status tone="attention">Review needed</Status>{" "}Review open assignments with the project owner.</p>}
+        {summary.account_followup && <p><Status tone="attention">Administrator action</Status>{" "}Ask an administrator to review account access.</p>}
+        {summary.can_reconcile && <p><Status tone="attention">Review needed</Status>{" "}Confirm whether HR employment should govern staffing.</p>}
+        {manage}
+      </section>
+      {intake && <section className="hr-panel"><h3>Onboarding progress</h3>
+        {!account ? <Feedback error={onboarding.error} retry={onboarding.reload} /> : <>
+          <dl className="hr-summary">
+            {account.prospect_name && <><dt>Intake name</dt><dd>{account.prospect_name}</dd></>}
+            <dt>Legal identity</dt><dd><Status state={summary.identity_verification_status}>{businessLabel(summary.identity_verification_status)}</Status></dd>
+            <dt>Work identity</dt><dd><Status tone={account.verified ? "success" : "attention"}>{account.verified ? "Verified" : "Verification needed"}</Status></dd>
+            <dt>Handoff</dt><dd><Status state={account.handoff?.state}>{account.handoff ? businessLabel(account.handoff.state) : "Not submitted"}</Status></dd>
+            {account.account_status !== "no_account" && <><dt>Activation</dt><dd><Status state={account.account_status}>{accountLabels[account.account_status] ?? "Not available"}</Status></dd></>}
+            <dt>Application access</dt><dd><ApplicationAccess data={account} /></dd>
+          </dl>
+        <div className="hr-actions">
+            {summary.identity_verification_status !== "verified" && <button onClick={() => open("identity")}>Review legal identity</button>}
+            <button onClick={() => open("onboarding")}>View checklist</button>
+          </div>
+        </>}
+      </section>}
+    </div>
+    <section className="hr-panel"><div className="hr-heading"><h3>Recent employment activity</h3>
+      <button onClick={() => open("history")}>Full timeline</button></div>
+      <Timeline path={path} summary={summary} preview />
+    </section>
   </>;
 }
 
@@ -362,17 +503,22 @@ function UnitForm({ department, unit, onSaved }: { department: string; unit?: Un
       });
       else await save("/organization/units", "POST", { name, department_id: Number(department) });
       if (!unit) form.reset();
+      setSaved(value => value + 1);
       onSaved();
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
-  return <form className="hr-actions" onSubmit={submit}>
+  const [saved, setSaved] = useState(0);
+  return <DialogTrigger key={saved} title={unit ? "Edit unit" : "Create organizational unit"} busy={busy}
+    context={unit?.name || "Department #" + department} description="Saving updates the organization directory immediately."
+    onClose={() => setError("")}>
+    <form className="hr-actions" onSubmit={submit}>
     <label>{unit ? `Name for ${unit.name}` : "New unit name"}
       <input name="unitName" required maxLength={120} defaultValue={unit?.name} /></label>
     {unit && <label><input type="checkbox" name="active" defaultChecked={unit.is_active} /> Active</label>}
-    <button disabled={busy}>{unit ? "Save unit" : "Create unit"}</button>
     {error && <p role="alert">{error}</p>}
-  </form>;
+    <DialogActions busy={busy}><button disabled={busy}>{unit ? "Save unit" : "Create unit"}</button></DialogActions>
+  </form></DialogTrigger>;
 }
 
 function OrganizationView({ organization }: { organization: Organization }) {
@@ -390,14 +536,15 @@ function OrganizationView({ organization }: { organization: Organization }) {
     </select></label>
     {notice && <p role="status">{notice}</p>}
     {department && <>
-      <UnitForm key={department} department={department} onSaved={() => { setNotice("Unit created."); setCursors([0]); reload(); }} />
+
+        <UnitForm key={department} department={department} onSaved={() => { setNotice("Unit created."); setCursors([0]); reload(); }} />
+
       {!data ? <Feedback error={error} retry={reload} /> : <>
         {data.records.length === 0 && <p>No units recorded.</p>}
         <ul className="hr-records">{data.records.map(unit => <li key={`${unit.id}-${unit.version}`}>
-          <div><strong>{unit.name}</strong> <span className="hr-badge">{unit.is_active ? "Active" : "Inactive"}</span></div>
-          <details><summary>Edit unit</summary>
+          <div><strong>{unit.name}</strong> <Status tone={unit.is_active ? "success" : "neutral"}>{unit.is_active ? "Active" : "Inactive"}</Status></div>
+
             <UnitForm department={department} unit={unit} onSaved={() => { setNotice("Unit saved."); reload(); }} />
-          </details>
         </li>)}</ul>
         <Pagination history={cursors} setHistory={setCursors} next={data.next_cursor} />
       </>}
@@ -417,8 +564,8 @@ export default function HRFoundation({ section }: { section: string }) {
   const organization = useResource<Organization>(organizable ? "/organization" : null);
   const { data, error, reload } = organization;
   if (section === "personnel") return <Directory />;
-  if (section === "exceptions") return <ReconciliationExceptions />;
-  if (section === "identity-corrections") return <HRCorrectionQueue />;
+  if (section === "onboarding") return <Directory onboarding />;
+  if (["requests","exceptions","identity-corrections","inbox"].includes(section)) return <Operations section={section} />;
   if (!organizable) return <Overview />;
   if (section === "record" || section === "employment") return <RecordView key={`${section}-${id}-${context}`} id={id} organization={organization} context={context}
     employment={section === "employment"}
@@ -432,4 +579,59 @@ export default function HRFoundation({ section }: { section: string }) {
     setNotice({ id: record.id, text: "Pre-employment record created." });
     setParams({ section: "record", id: String(record.id) });
   }} /></>;
+}
+function ClassificationQueue() {
+  const organization = useResource<Organization>("/organization");
+  const [status, setStatus] = useState("pending");
+  const [params] = useSearchParams();
+  const [view, setView] = useState(params.get("view") === "review" ? "review" : "all");
+  const [department, setDepartment] = useState("");
+  const [history, setHistory] = useState([0]);
+  const filters = new URLSearchParams({status,view});
+  if (department) filters.set("department_id",department);
+  if (history.at(-1)) filters.set("before",String(history.at(-1)));
+  const page = useResource<Page<{id:number;personnel_id:number;display_name:string;mine:boolean;
+    status:string;classification:string;effective_on:string}>>("/classification-requests?" + filters);
+  return <section className="hr-panel"><h3>Employment classification</h3>
+    <div className="hr-actions">
+      <label>Responsibility<select value={view} onChange={event=>{
+        setView(event.target.value); setHistory([0]); if(event.target.value==="review") setStatus("pending");
+      }}><option value="all">All authorized requests</option><option value="review">Awaiting my review</option>
+        <option value="mine">Submitted by me</option></select></label>
+      <label>Status<select disabled={view==="review"} value={status} onChange={event=>{setStatus(event.target.value);setHistory([0]);}}>
+        <option value="all">All statuses</option><option value="pending">Pending</option>
+        <option value="approved">Approved</option><option value="rejected">Rejected</option><option value="stale">Needs resubmission</option>
+      </select></label>
+      <label>Department<select value={department} onChange={event=>{setDepartment(event.target.value);setHistory([0]);}}>
+        <option value="">All authorized departments</option><Options choices={organization.data?.departments ?? []} />
+      </select></label>
+    </div>
+    {organization.error && <Feedback error={organization.error} retry={organization.reload} />}
+    {!page.data ? <Feedback error={page.error} retry={page.reload}/> : <>
+      {!page.data.records.length && <p>No classification requests match these filters.</p>}
+      <ul className="hr-records">{page.data.records.map(item=><li key={item.id}><div>
+        <Link to={"/hr?section=employment&id="+item.personnel_id}>{item.display_name}</Link>
+        <p>{businessLabel(item.classification)} · {businessDate(item.effective_on)}</p></div>
+        <Status state={item.status}>{item.mine ? "Submitted by me" : item.status==="pending" ? "Awaiting my review" : "Team request"} · {item.status}</Status>
+      </li>)}</ul>
+      <Pagination history={history} setHistory={setHistory} next={page.data.next_cursor}/>
+    </>}
+  </section>;
+}
+
+function Operations({section}:{section:string}) {
+  const [params] = useSearchParams();
+  if (section==="inbox") return <><h2>Inbox</h2><p>Private reporting decisions and manual review tasks. For other approvals, open <Link to="/hr?section=requests">Requests & Approvals</Link>.</p>
+    <ReportingCorrections home="/hr" /></>;
+  const category = section==="exceptions" ? "exceptions" : section==="identity-corrections" ? "identity" : params.get("type") ?? "identity";
+  return <>
+    <header className="hr-heading"><div><h2>Requests & Approvals</h2>
+      <p>Only items within your authority appear here. A different eligible HR officer must approve a proposed change.</p></div></header>
+    <nav className="hr-tabs" aria-label="Request type">
+      {Object.entries({identity:"Identity corrections",classification:"Classification",reporting:"Reporting corrections",exceptions:"Reconciliation exceptions"})
+        .map(([key,label])=><Link key={key} aria-current={category===key?"page":undefined} to={"/hr?section=requests&type="+key}>{label}</Link>)}
+    </nav>
+    {category==="classification" ? <ClassificationQueue/> : category==="exceptions" ? <ReconciliationExceptions/> :
+      category==="reporting" ? <ReportingCorrections home="/hr" queue/> : <HRCorrectionQueue/>}
+  </>;
 }

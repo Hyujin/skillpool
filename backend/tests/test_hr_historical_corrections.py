@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.modules.hr.scope import today
-from tests.test_hr_employment import path, payload
+from tests.test_hr_employment import path, payload, seed_verified_identity
 from tests.test_hr_foundation import actor
 from tests.test_hr_onboarding import account
 
@@ -30,6 +30,7 @@ def test_commencement_placement_and_category_corrections(client, db_session):
         INSERT INTO hr_personnel(department_id,intake_reference,prospect_name)
         VALUES (:department,'HISTORICAL-TEST','Fictional record') RETURNING id
     """), {"department": source})
+    seed_verified_identity(db_session, record, hr)
     url = path(record)
     initial = client.get(url, headers=headers).json()
     result = client.post(url + "/commence", headers=headers,

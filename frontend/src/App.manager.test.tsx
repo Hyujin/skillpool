@@ -98,6 +98,17 @@ describe("Manager authentication and routing", () => {
     expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
   });
 
+  it("clears an employment-ineligible session and explains the access decision", async () => {
+    sessionStorage.setItem("skillpool_access_token","separated-session");
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(json({detail:{
+      code:"EMPLOYMENT_INELIGIBLE",message:"Application access requires current eligible employment.",
+    }},403)));
+    render(<App />);
+    expect(await screen.findByRole("button",{name:"Sign In"})).toBeInTheDocument();
+    expect(await screen.findByText("Application access requires current eligible employment.")).toBeInTheDocument();
+    expect(sessionStorage.getItem("skillpool_access_token")).toBeNull();
+  });
+
   it("keeps ordinary 403 responses in session and removes the shell on account inactivity", async () => {
     sessionStorage.setItem("skillpool_access_token", "valid-before-deactivation");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(employee))
@@ -141,6 +152,22 @@ describe("Manager authentication and routing", () => {
     render(<App />);
     await waitFor(() => expect(window.location.pathname).not.toBe("/hr"));
     expect(screen.queryByRole("heading", { name: "HR Workspace" })).not.toBeInTheDocument();
+  });
+
+  it.each(["employee", "manager", "admin", "hr"])("routes %s reporting bookmarks inside the permitted shell", async role => {
+    window.history.replaceState({}, "", "/reporting-history");
+    sessionStorage.setItem("skillpool_access_token", "reporting-session");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) =>
+      url.endsWith("/reporting-corrections") ? json({ notices: [], reviews: [], history: [] }) :
+      url.endsWith("/hr/organization") ? json({ departments: [], titles: [] }) :
+      json({ ...employee, role, reporting_corrections_available: true })));
+    render(<App />);
+    expect(await screen.findByText("No reporting correction notices.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(role === "hr"
+      ? "/hr?section=requests&type=reporting" : "/reporting-history");
+    expect(!!screen.queryByRole("navigation", { name: "HR sections" })).toBe(role === "hr");
+    expect(!!screen.queryByText("My reporting history")).toBe(role !== "hr");
   });
 
   it("restores HR access with planned areas disabled and signs out through the shared shell", async () => {

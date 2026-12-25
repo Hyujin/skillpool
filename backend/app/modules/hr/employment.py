@@ -15,9 +15,12 @@ from app.core.authorization import Permission
 from app.core.security import SECRET_KEY
 from app.modules.auth.router import require_permission
 from app.modules.hr import scope as hr_scope
-from app.modules.hr import employee_numbers, official_identity
+from app.modules.hr import classifications, employee_numbers, official_identity
+from app.modules.hr.classifications import Classification
 from app.modules.employment_authority import (
     EmploymentAuthority, has_historical_corrections, offboarding_available, reconciliation_available,
+    lock_reporting_graph, reporting_available, access_available,
+    reporting_corrections_available,
 )
 from app.modules.hr.personnel import Db, Input, Positive, PrivateRoute, lock_actor, lock_scope, mappings, personnel_scope
 from app.modules.hr.scope import SCOPED
@@ -26,7 +29,6 @@ from app.shared.models import Employee
 router = APIRouter(prefix="/hr/personnel/{record_id}/employment", tags=["HR employment"], route_class=PrivateRoute)
 Read = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_READ))]
 Write = Annotated[Employee, Depends(require_permission(Permission.HR_PERSONNEL_WRITE))]
-Classification = Literal["REGULAR", "PROBATIONARY", "CONTRACTUAL", "PROJECT_BASED", "INTERN"]
 Category = Literal["resignation", "end_of_contract", "redundancy", "termination", "retirement", "other"]
 
 
@@ -83,11 +85,28 @@ class CategoryCorrection(Input):
     reason: Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")]
 
 
+class ClassificationCorrection(Input):
+    version: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    classification: Classification
+    reason: Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")]
+
+
 class Reconciliation(Input):
     version: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class ClassificationProposal(ClassificationCorrection):
+    effective_on: BusinessDate
+
+
+class ClassificationDecision(Reconciliation):
+    approved: bool
+
+
 class Episode(BaseModel):
+    classification_periods: list[classifications.Period] | None = Field(default=None, exclude_if=lambda v: v is None)
+    notice_received_on: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    initial_placement_missing: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     id: int
     starts_on: date | None
     ends_before: date | None
@@ -108,10 +127,17 @@ class Placement(BaseModel):
 
 
 class Summary(BaseModel):
+    can_manage: bool = True
+    reporting_corrections_available: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
+    classification_periods: list[classifications.Period] | None = Field(default=None, exclude_if=lambda v: v is None)
+    pending_classification: classifications.Pending | None = Field(default=None, exclude_if=lambda v: v is None)
     employee_number: str | None = Field(default=None, exclude_if=lambda value: value is None)
     as_of: date
     version: str
     status: Literal["pre_employment", "scheduled", "active", "separation_scheduled", "separated"]
+    identity_verification_status: official_identity.VerificationStatus
+    reporting_available: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    employment_access_available: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     episode: Episode | None
     placement: Placement | None
     account_followup: bool
@@ -126,6 +152,7 @@ class Summary(BaseModel):
     legacy_employment_conflict: bool = False
     date_corrections_available: bool = False
     historical_corrections_available: bool = False
+    classification_corrections_available: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Receipt(BaseModel):
@@ -187,6 +214,16 @@ def historical_corrections_available(db):
     return has_historical_corrections(db)
 
 
+def classification_corrections_available(db):
+    return db.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid=to_regclass('public.hr_historical_corrections')
+              AND conname='hr_historical_corrections_kind_with_classification'
+        )
+    """))
+
+
 CORRECTION_SCOPE = hr_scope.AUDITED_DEPARTMENTS_VISIBLE
 
 
@@ -232,6 +269,15 @@ def reconcilable_episode(db, person, actor_id):
                       WHERE p.episode_id=e.id AND p.effective_on=e.starts_on)
           AND ({hr_scope.VISIBLE_EPISODE}) AND ({archival})
     """), {"id": person.id, "actor": actor_id})
+
+
+def identity_prerequisite(db, person):
+    status = official_identity.verification_status(db, person.id)
+    # Current-placement HR can see commencement eligibility. Detailed identity
+    # status remains restricted to actors who also have intake department scope.
+    if person.intake_reference is None and status != "verified":
+        return "unverified"
+    return status
 
 
 PLACEMENTS = f"""
@@ -316,13 +362,36 @@ def employment(record_id: Positive, db: Db, actor: Read):
     """, episode=episode.id, actor=actor.id, intake=person.intake_department_id
     ).one_or_none() if notices_available and episode and episode.ends_before else None
     number = employee_numbers.issued_number(db, person.id) if person.intake_reference is not None else None
-    return Summary(as_of=current_date, version=etag(person.id, actor.id, version(db, person)), employee_number=number,
+    periods = pending = None
+    if episode and episode.starts_on and classifications.available(db):
+        visible = db.scalar(text(f"""
+            SELECT EXISTS (SELECT FROM hr_employment_episodes e WHERE e.id=:episode
+                AND ({hr_scope.episode_visibility(True)}) AND ({CORRECTION_SCOPE}))
+        """), {"episode": episode.id, "actor": actor.id, "intake": person.intake_department_id})
+        if visible:
+            periods = classifications.periods(db, person.id, episode.id)
+            if person.employee_id != actor.id:
+                pending = classifications.pending(db, episode.id, actor.id, current_date)
+        current = db.scalar(text("""
+            SELECT classification FROM hr_classification_periods
+            WHERE episode_id=:episode AND starts_on<=:day ORDER BY starts_on DESC LIMIT 1
+        """), {"episode": episode.id, "day": current_date})
+        if current:
+            episode = {**episode, "classification": current}
+    return Summary(can_manage=person.employee_id != actor.id,
+                   as_of=current_date, version=etag(person.id, actor.id, version(db, person)), employee_number=number,
+                   classification_periods=periods, pending_classification=pending,
+                   identity_verification_status=identity_prerequisite(db, person),
+                   reporting_available=True if reporting_available(db) else None,
+                   reporting_corrections_available=True if reporting_corrections_available(db) else None,
+                   employment_access_available=True if access_available(db) else None,
                    status=status, episode=episode, placement=placement,
                    account_followup=bool(separation and person.employee_id), staffing_followup=staffing,
                    employment_authority=("hr" if authority.reconciled else "legacy") if authority else None,
                    legacy_employment_conflict=legacy_conflict,
                    date_corrections_available=corrections_available(db),
                    historical_corrections_available=historical,
+                   classification_corrections_available=True if classification_corrections_available(db) else None,
                    resignation_notice_available=notices_available,
                    notice_received_on=offboarding.received_on if offboarding else None,
                    offboarding_pending=offboarding.pending if offboarding else None,
@@ -335,7 +404,8 @@ def employment(record_id: Positive, db: Db, actor: Read):
 @router.get("/history", response_model=HistoryPage)
 def history(record_id: Positive, db: Db, actor: Read,
             kind: Literal["episodes", "placements", "events", "corrections", "historical_corrections"] = "episodes",
-            before: Positive | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 20):
+            before: Positive | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 20,
+            timeline: bool = False):
     person = scoped_person(db, record_id, actor)
     if kind == "corrections" and not corrections_available(db):
         return {"records": [], "next_cursor": None}
@@ -344,7 +414,10 @@ def history(record_id: Positive, db: Db, actor: Read,
         return {"records": [], "next_cursor": None}
     audited_scope = CORRECTION_SCOPE if expanded else "true"
     queries = {
-        "episodes": f"""SELECT id,starts_on,ends_before,classification FROM hr_employment_episodes e
+        "episodes": f"""SELECT id,starts_on,ends_before,classification,
+                      CASE WHEN NOT EXISTS (SELECT FROM hr_employment_placements p
+                          WHERE p.episode_id=e.id AND p.effective_on=e.starts_on)
+                          THEN true END AS initial_placement_missing FROM hr_employment_episodes e
                       WHERE personnel_id=:person AND ({hr_scope.episode_visibility(True)}) AND ({audited_scope})""",
         "placements": PLACEMENTS,
         "corrections": f"""SELECT correction.id,correction.episode_id,correction.actor_id,
@@ -375,11 +448,29 @@ def history(record_id: Positive, db: Db, actor: Read,
         ORDER BY id DESC LIMIT :limit
     """, person=person.id, actor=actor.id, intake=person.intake_department_id,
         before=before, limit=limit+1).all()
-    return {"records": [dict(row) for row in rows[:limit]],
+    records = [dict(row) for row in rows[:limit]]
+    if timeline and kind == "episodes" and records and expanded:
+        # Enrich only the page already filtered by placement and correction scope.
+        visible = {item["id"]: item for item in records}
+        if classifications.available(db):
+            for period in mappings(db, """
+                SELECT episode_id,starts_on,ends_before,classification FROM hr_classification_periods
+                WHERE episode_id=ANY(:ids) ORDER BY starts_on
+            """, ids=list(visible)):
+                visible[period.episode_id].setdefault("classification_periods", []).append(period)
+        if offboarding_available(db):
+            for notice in mappings(db, """
+                SELECT e.episode_id,n.received_on FROM hr_resignation_notices n
+                JOIN hr_employment_events e ON e.id=n.separation_event_id WHERE e.episode_id=ANY(:ids)
+            """, ids=list(visible)):
+                visible[notice.episode_id]["notice_received_on"] = notice.received_on
+    return {"records": records,
             "next_cursor": rows[limit-1].id if len(rows)>limit else None}
 
 
 def prepare(db, record_id, actor, expected):
+    # All employment mutations acquire the hierarchy lock before personnel rows.
+    lock_reporting_graph(db)
     person = scoped_person(db, record_id, actor, mutation=True)
     if person.employee_id is not None:
         db.execute(text("SELECT id FROM employees WHERE id=:id FOR UPDATE"), {"id": person.employee_id})
@@ -481,6 +572,15 @@ def start(db, record_id, actor, payload, *, rehire=False):
     elif current:
         conflict("Employment already exists. Use rehire after separation.")
     lock_scope(db, actor.id, payload.department_id, Permission.HR_PERSONNEL_WRITE)
+    # prepare() holds the personnel row lock also used by identity revisions
+    # and verification writes, so the prerequisite stays current until commit.
+    identity_status = identity_prerequisite(db, person)
+    if identity_status != "verified":
+        raise HTTPException(409, detail={
+            "code": "official_identity_verification_required",
+            "message": "Verify the current official legal identity before commencing employment or rehiring.",
+            "identity_verification_status": identity_status,
+        })
     issue_number = not rehire and employee_numbers.available(db)
     if not rehire and not issue_number and official_identity.available(db):
         raise HTTPException(503, "Employee-number issuance requires migration 027. Contact your administrator.")
@@ -551,10 +651,56 @@ def record_separation(record_id, episode_id, payload, db, actor, *, received_on=
         lock_scope(db, actor.id, previous.department_id, Permission.HR_PERSONNEL_WRITE)
     if previous and payload.effective_on<=previous.effective_on:
         conflict("Separation must follow the latest placement. Review scheduled moves.")
-    db.execute(text("UPDATE hr_employment_episodes SET ends_before=:day WHERE id=:episode"),
-               {"day": payload.effective_on, "episode": episode.id})
+    if classifications.available(db) and db.scalar(text("""
+        SELECT EXISTS (SELECT FROM hr_classification_periods WHERE episode_id=:episode AND starts_on>=:end)
+    """), {"episode": episode.id, "end": payload.effective_on}):
+        conflict("Separation must follow approved classification changes.")
+    if access_available(db):
+        dependencies = reporting_dependencies(db,person,actor,payload.effective_on)
+        if dependencies["blocked"]:
+            raise HTTPException(409, detail={"code":"REPORTING_DEPENDENCIES",
+                "message":"Resolve reporting relationships before this separation.", **dependencies})
+    try:
+        with db.begin_nested():
+            db.execute(text("UPDATE hr_employment_episodes SET ends_before=:day WHERE id=:episode"),
+                       {"day": payload.effective_on, "episode": episode.id})
+    except IntegrityError as error:
+        if getattr(error.orig, "sqlstate", None) != "23514":
+            raise
+        conflict("Separation conflicts with reporting history. Review affected reporting assignments first.")
     return save(db, person, actor, episode.id, "separated", payload.effective_on,
                 previous=previous.id if previous else None, separation=payload, received_on=received_on)
+
+
+def reporting_dependencies(db, person, actor, effective_on):
+    rows = mappings(db, f"""
+        SELECT r.id AS assignment_id,r.episode_id,r.personnel_id,e.full_name AS employee_name,
+               r.effective_on,upper(r.valid_during) AS ends_before,
+               (r.subject_department_id IN ({SCOPED}) AND r.manager_department_id IN ({SCOPED})
+                 AND {hr_scope.department(True)} IN ({SCOPED})) AS visible
+        FROM hr_reporting_intervals r
+        JOIN hr_personnel p ON p.id=r.personnel_id JOIN employees e ON e.id=p.employee_id
+        {hr_scope.scope_joins(True)}
+        WHERE r.reporting_manager_id=:manager AND NOT isempty(r.valid_during)
+          AND (upper_inf(r.valid_during) OR upper(r.valid_during)>:effective)
+        ORDER BY r.effective_on,r.id
+    """, actor=actor.id, manager=person.employee_id, effective=effective_on, day=hr_scope.today(db)).all()
+    return {"blocked":bool(rows),"restricted_dependencies":any(not row.visible for row in rows),
+            "dependencies":[{key:value.isoformat() if isinstance(value,date) else value
+                             for key,value in row.items() if key!="visible"} for row in rows if row.visible]}
+
+
+@router.get("/{episode_id}/separation-dependencies")
+def separation_dependencies(record_id: Positive, episode_id: Positive, db: Db, actor: Read,
+                            effective_on: date):
+    ready(db)
+    person = scoped_person(db,record_id,actor)
+    episode = latest_episode(db,person)
+    if not episode or episode.id!=episode_id:
+        raise HTTPException(404,"Employment episode not found.")
+    if not access_available(db):
+        raise HTTPException(503,"Separation dependency review requires migration 031.")
+    return reporting_dependencies(db,person,actor,effective_on)
 
 
 @router.post("/{episode_id}/separate", status_code=201, response_model=Receipt)
@@ -616,6 +762,8 @@ def correct_separation_date(record_id: Positive, episode_id: Positive, payload: 
             db.execute(text("UPDATE hr_personnel SET employment_version=employment_version+1 WHERE id=:id"),
                        {"id": person.id})
     except IntegrityError as error:
+        if getattr(error.orig, "sqlstate", None) == "23514":
+            conflict("The corrected date conflicts with recorded reporting history.")
         if getattr(error.orig, "sqlstate", None) != "23P01":
             raise
         conflict("The corrected date would overlap another employment episode.")
@@ -741,6 +889,25 @@ def placement_correction(db, person, episode, actor, payload, *, placement_id=No
                             original, corrected, payload.reason, apply=apply)
 
 
+@router.post("/{episode_id}/initial-placement-correction", status_code=201, response_model=Receipt)
+def repair_initial_placement(record_id: Positive, episode_id: Positive, payload: PlacementCorrection,
+                             db: Db, actor: Write):
+    person, episode = lock_historical_episode(db, record_id, episode_id, actor, payload.version)
+    if payload.effective_on != episode.starts_on or not payload.reason.strip():
+        raise HTTPException(422, "Use the recorded commencement date and document the placement evidence.")
+    lock_scope(db, actor.id, person.intake_department_id, Permission.HR_PERSONNEL_WRITE)
+    if db.scalar(text("""
+        SELECT EXISTS (SELECT FROM hr_employment_placements WHERE episode_id=:episode AND effective_on<=:day)
+    """), {"episode": episode.id, "day": episode.starts_on}):
+        conflict("An initial placement already exists. Correct the recorded placement instead.")
+    placement_id = add_placement(db, actor, episode.id, payload)
+    placement = db.scalar(text("SELECT to_jsonb(p) FROM hr_employment_placements p WHERE id=:id"),
+                          {"id": placement_id})
+    return write_correction(db, person, episode, actor.id, "placement",
+                            {"placement": None, "intake_department_id": person.intake_department_id},
+                            {"placement": placement}, payload.reason.strip())
+
+
 @router.post("/{episode_id}/commencement-correction", status_code=201, response_model=Receipt)
 def correct_commencement(record_id: Positive, episode_id: Positive, payload: CommencementCorrection, db: Db, actor: Write):
     person, episode = lock_historical_episode(db, record_id, episode_id, actor, payload.version)
@@ -767,3 +934,77 @@ def correct_category(record_id: Positive, episode_id: Positive, payload: Categor
         conflict("A recorded separation event is required.")
     return write_correction(db, person, episode, actor.id, "separation_category", dict(event),
                             {"id": event.id, "category": payload.category}, payload.reason)
+
+
+def classification_target(db, record_id, episode_id, actor, expected):
+    if not classifications.available(db):
+        raise HTTPException(503, "Classification changes require migration 032.")
+    person, episode = lock_historical_episode(db, record_id, episode_id, actor, expected)
+    day = hr_scope.today(db)
+    if episode.starts_on > day or (episode.ends_before and episode.ends_before <= day):
+        conflict("Select the active employment episode.")
+    return person, episode, day
+
+
+def save_classification(db, person, episode, actor):
+    revision = db.scalar(text("""
+        UPDATE hr_personnel SET employment_version=employment_version+1 WHERE id=:id RETURNING employment_version
+    """), {"id": person.id})
+    db.commit()
+    return Receipt(episode_id=episode.id, version=etag(person.id, actor.id, revision))
+
+
+@router.post("/{episode_id}/classification-requests", status_code=201, response_model=Receipt)
+def propose_classification(record_id: Positive, episode_id: Positive, payload: ClassificationProposal,
+                           db: Db, actor: Write):
+    person, episode, day = classification_target(db, record_id, episode_id, actor, payload.version)
+    last = classifications.periods(db, person.id, episode.id)[-1]
+    if not last.classification:
+        conflict("Correct the missing original classification first.")
+    if payload.classification == last.classification:
+        conflict("Select a different classification.")
+    if (payload.effective_on < day or payload.effective_on <= last.starts_on
+            or (episode.ends_before and payload.effective_on >= episode.ends_before)):
+        raise HTTPException(422, "Choose today or later, after the latest classification and before separation.")
+    if classifications.pending(db, episode.id, actor.id, day):
+        conflict("An independent HR review is already pending.")
+    db.execute(text("""
+        INSERT INTO hr_classification_requests(personnel_id,episode_id,requested_by,employment_version,
+            effective_on,previous_classification,classification,reason)
+        VALUES (:person,:episode,:actor,:revision,:day,:previous,:target,:reason)
+    """), {"person": person.id, "episode": episode.id, "actor": actor.id, "revision": version(db, person),
+           "day": payload.effective_on, "previous": last.classification,
+           "target": payload.classification, "reason": payload.reason})
+    return save_classification(db, person, episode, actor)
+
+
+@router.post("/{episode_id}/classification-requests/{request_id}/decision", status_code=201, response_model=Receipt)
+def decide_classification(record_id: Positive, episode_id: Positive, request_id: Positive,
+                          payload: ClassificationDecision, db: Db, actor: Write):
+    person, episode, day = classification_target(db, record_id, episode_id, actor, payload.version)
+    pending = classifications.pending(db, episode.id, actor.id, day)
+    if pending is None or pending.id != request_id:
+        conflict("This proposal has expired or changed. Review the current employment record.")
+    if not pending.can_review:
+        raise HTTPException(403, "A different scoped HR reviewer must decide this request.")
+    db.execute(text("""
+        INSERT INTO hr_classification_decisions(request_id,reviewed_by,approved)
+        VALUES (:request,:actor,:approved)
+    """), {"request": request_id, "actor": actor.id, "approved": payload.approved})
+    return save_classification(db, person, episode, actor)
+
+
+@router.post("/{episode_id}/classification-correction", status_code=201, response_model=Receipt)
+def correct_classification(record_id: Positive, episode_id: Positive, payload: ClassificationCorrection,
+                           db: Db, actor: Write):
+    if not classification_corrections_available(db):
+        raise HTTPException(503, "Classification corrections require migration 029.")
+    person, episode = lock_historical_episode(db, record_id, episode_id, actor, payload.version)
+
+    def apply():
+        db.execute(text("UPDATE hr_employment_episodes SET classification=:classification WHERE id=:id"),
+                   {"classification": payload.classification, "id": episode.id})
+
+    return write_correction(db, person, episode, actor.id, "classification", {"episode": dict(episode)},
+                            {"episode": {**episode, "classification": payload.classification}},
+                            payload.reason, apply=apply)

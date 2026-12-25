@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 
 NamePart = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+VerificationStatus = Literal["unavailable", "unrecorded", "unverified", "rejected", "verified"]
 
 
 class LegalIdentity(BaseModel):
@@ -80,6 +81,29 @@ def latest_evidence(db, personnel_id, revision_id):
         FROM hr_official_identity_evidence
         WHERE personnel_id=:person AND revision_id=:revision ORDER BY id DESC LIMIT 1
     """), dict(person=personnel_id, revision=revision_id)).mappings().first()
+
+
+def verification_status(db, personnel_id) -> VerificationStatus:
+    """Return the prerequisite status without exposing legal names or evidence."""
+    if not db.scalar(text("""
+        SELECT to_regclass('public.hr_official_identity_revisions') IS NOT NULL
+           AND to_regclass('public.hr_official_identity_evidence') IS NOT NULL
+    """)):
+        return "unavailable"
+    result = db.execute(text("""
+        SELECT evidence.outcome
+        FROM hr_official_identity_revisions revision
+        LEFT JOIN LATERAL (
+            SELECT outcome FROM hr_official_identity_evidence
+            WHERE personnel_id=revision.personnel_id AND revision_id=revision.id
+            ORDER BY id DESC LIMIT 1
+        ) evidence ON true
+        WHERE revision.personnel_id=:person
+        ORDER BY revision.id DESC LIMIT 1
+    """), {"person": personnel_id}).one_or_none()
+    if result is None:
+        return "unrecorded"
+    return result.outcome if result.outcome in ("verified", "rejected") else "unverified"
 
 
 def save_revision(db, personnel_id, actor_id, identity, previous_id=None):

@@ -6,12 +6,12 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import column, select, table, text
+from sqlalchemy import column, literal_column, select, table, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.shared.models import Employee, ManagerProjectBrief, Project
-from app.modules.employment_authority import directory_eligibility
+from app.modules.employment_authority import current_job_title_sql, directory_eligibility
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,8 @@ def visible_employees(db):
 def search_employees(db: Session, query: str) -> list[DirectoryEmployee]:
     employment = table("employee_employment", column("employee_id"), column("job_title_id"), column("seniority"))
     titles = table("job_titles", column("id"), column("title"))
-    statement = (visible_employees(db).add_columns(titles.c.title.label("job_title"), employment.c.seniority)
+    title = literal_column(current_job_title_sql(db, "employees.id", "job_titles.title"))
+    statement = (visible_employees(db).add_columns(title.label("job_title"), employment.c.seniority)
                  .outerjoin(employment, employment.c.employee_id == Employee.id)
                  .outerjoin(titles, titles.c.id == employment.c.job_title_id)
                  .where(Employee.full_name.icontains(query, autoescape=True))

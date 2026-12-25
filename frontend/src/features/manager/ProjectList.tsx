@@ -1,3 +1,4 @@
+import { Status } from "../../components/Status";
 import type { ManagerProject, ManagerSection, Skill } from "../../api/managerApi";
 const statuses = ["Draft", "Planning", "Active", "Completed", "Cancelled"];
 const options = (values: string[]) => values.map(value => <option key={value}>{value}</option>);
@@ -10,7 +11,7 @@ export default function ProjectList({ projects, catalog, loading, error, onEdit,
   return <section className="manager-panel"><div className="manager-section-title"><div><h2>My projects</h2><p>Project briefs you own, from first draft to delivery.</p></div><div className="manager-filters"><label>Search<input type="search" placeholder="Project or client" value={query} onChange={e => onQuery(e.target.value)} /></label><label>Status<select value={filter} onChange={e => onFilter(e.target.value)}>{options(["All", ...statuses])}</select></label></div></div>
         {loading ? <p role="status">Loading your projects…</p> : error ? <p>Projects could not be loaded. Use Retry above.</p> : visible.length ? <div className="manager-projects">{visible.map(project => <article key={project.id} className="manager-project">
           <div className="manager-project-brief">
-            <div className="manager-project-top"><span className={`manager-status status-${project.status.toLowerCase()}`}>{project.status}</span><span>{project.work_arrangement}</span></div>
+            <div className="manager-project-top"><Status state={project.status.toLowerCase()}><span className="manager-status">{project.status}</span></Status><span>{project.work_arrangement}</span></div>
             <h3>{project.name}</h3>
             <p>{project.client_name || "Internal project"}</p>
             <p className="manager-description">{project.description || "No description yet."}</p>

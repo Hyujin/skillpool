@@ -17,6 +17,7 @@ import {
   Route,
   Routes,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import ThemeControl from "./components/ThemeControl";
@@ -25,16 +26,46 @@ import skillPoolIcon from "./assets/skillpool-icon.svg?no-inline";
 import skillPoolWordmark from "./assets/SkillPool_ Where Talent Meets Opportunity.png";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import HRWorkspace from "./pages/HRWorkspace";
+import WorkspaceShell from "./components/WorkspaceShell";
+import ReportingCorrections from "./features/hr/ReportingCorrections";
+import "./features/hr/ReportingCorrections.css";
 import AccountAdministration, { AccountActivation } from "./features/administration/AccountAdministration";
 import "./App.css";
 import { APP_NAME, APP_DESCRIPTION, getAccessToken, clearAccessToken, storeAccessToken, workspaceForRole } from "./appIdentity";
 
-import { accountInactive, API_BASE_URL, SESSION_ENDED } from "./api/authFetch";
+import { accountInactive, employmentAccessDenied, API_BASE_URL, SESSION_ENDED } from "./api/authFetch";
+
+function ReportingDestination({ employee, onLogout }: { employee: Employee; onLogout: () => void }) {
+  const [params] = useSearchParams();
+  const home = homePath(employee);
+  if (home === "/hr") {
+    const record = params.get("record_id");
+    return <Navigate replace to={record === null ? "/hr?section=requests&type=reporting" :
+      "/hr?section=record&tab=history&view=reporting&id=" + encodeURIComponent(record)} />;
+  }
+  const workspace = home === "/manager" ? "Manager workspace" :
+    home === "/administration" ? "Administration" : "Employee workspace";
+  return <WorkspaceShell employee={employee} workspace={workspace} navigationLabel="Workspace"
+    onLogout={onLogout} home={{ to: home }} groups={[
+      { label: "Workspace", items: [
+        { label: workspace, icon: "home", to: home },
+        { label: "Reporting corrections", icon: "review", to: "/reporting-history", active: true },
+        ...(home === "/dashboard" ? [] : [{ label: "Employee workspace", icon: "person" as const, to: "/dashboard" }]),
+      ] },
+    ]}>
+    <main className="dashboard-page employee-content hr-foundation">
+      <nav aria-label="Breadcrumb"><Link to={home}>{workspace}</Link> / Reporting corrections</nav>
+      <h1>Reporting corrections</h1>
+      <ReportingCorrections home={home} />
+    </main>
+  </WorkspaceShell>;
+}
 
 const homePath = (employee: Employee) => workspaceForRole(employee.role);
 
 // [START] AUTH-001: Define authentication types
 export interface Employee {
+  reporting_corrections_available?: boolean;
   id: number;
   email: string;
   full_name: string;
@@ -66,8 +97,9 @@ function Portal() {
 
   const navigate = useNavigate();
   useEffect(() => {
-    const invalidate = () => {
+    const invalidate = (event: Event) => {
       setEmployee(null);
+      if (event instanceof CustomEvent && typeof event.detail==="string") setError(event.detail);
       navigate("/login", { replace: true });
     };
     window.addEventListener(SESSION_ENDED, invalidate);
@@ -95,10 +127,12 @@ function Portal() {
           signal: controller.signal,
         });
 
-        if (response.status === 401 || await accountInactive(response)) {
+        const employmentError=await employmentAccessDenied(response);
+        if (response.status === 401 || await accountInactive(response) || employmentError) {
           if (!controller.signal.aborted && getAccessToken() === token) {
             clearAccessToken();
             setEmployee(null);
+            if (employmentError) setError(employmentError);
           }
           return;
         }
@@ -149,6 +183,8 @@ function Portal() {
         if (await accountInactive(response)) {
           throw new Error("Your employee account is inactive.");
         }
+        const employmentError = await employmentAccessDenied(response);
+        if (employmentError) throw new Error(employmentError);
         if (response.status === 422) {
           throw new Error("Enter a valid work email and password.");
         }
@@ -309,6 +345,9 @@ function Portal() {
 
   return (
     <Routes>
+      <Route path="/reporting-history" element={employee?.reporting_corrections_available
+        ? <ReportingDestination key={employee.id} employee={employee} onLogout={handleLogout} />
+        : <Navigate to={employee ? homePath(employee) : "/login"} replace />} />
       <Route path="/activate" element={<AccountActivation><ThemeControl /></AccountActivation>} />
       <Route path="/administration" element={employee ? (
         homePath(employee) === "/administration" ? <AccountAdministration employee={employee} onLogout={handleLogout} />

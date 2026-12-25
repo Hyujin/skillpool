@@ -11,6 +11,7 @@ from app.core.database import DATABASE_URL, SessionLocal
 from app.modules.auth.accounts import AccountInput, email_key, insert_account
 from app.modules.auth.imports import development_enabled
 from app.modules.auth.router import password_hash
+from app.modules.employment_authority import access_available
 from app.shared.schemas import EmployeeCreate
 from app.shared.models import Employee
 
@@ -48,8 +49,16 @@ def bootstrap_administrator(db, expected_database):
         return False
     if db.scalar(select(Employee.id).where(func.lower(Employee.role) == "admin").limit(1)):
         raise ValueError("An administrator already exists. Use the administration workspace for additional accounts.")
-    if insert_account(db, account, password_hash.hash(config.password), active=True) is None:
+    if access_available(db) and os.getenv("SKILLPOOL_BOOTSTRAP_TECHNICAL")!="1":
+        raise ValueError("Explicitly authorize the initial technical administrator with SKILLPOOL_BOOTSTRAP_TECHNICAL=1.")
+    employee=insert_account(db, account, password_hash.hash(config.password), active=True)
+    if employee is None:
         raise ValueError("The configured email conflicts with an existing account.")
+    if access_available(db):
+        db.execute(text("""
+            INSERT INTO account_technical_authorizations(employee_id,authorized_by,reason)
+            VALUES (:id,:id,'Explicit operator-authorized initial technical administrator')
+        """),{"id":employee.id})
     db.commit()
     return True
 

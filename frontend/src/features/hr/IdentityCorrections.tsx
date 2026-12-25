@@ -1,6 +1,9 @@
+import { Status } from "../../components/Status";
+import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
 ﻿import { useEffect, useState, type FormEvent } from "react";
 import { authFetch } from "../../api/authFetch";
 import { OfficialNameFields } from "./OfficialIdentity";
+import ClassificationHistory, { type ClassificationPeriod } from "./ClassificationHistory";
 import { nameFields, readLegalIdentity, type LegalIdentity } from "./officialName";
 import { employmentStatuses, lastEmployedDay } from "./employmentPresentation";
 
@@ -15,6 +18,7 @@ type Review = Correction & {
   personnel_version: number; decided_by: number | null;
 };
 type OfficialRecord = {
+  classification_periods?: ClassificationPeriod[];
   legal_identity: LegalIdentity | null; revision_id: number | null; verification_status: string;
   employee_number: string | null; personnel_reference: string;
   employment_status: keyof typeof employmentStatuses; starts_on: string | null; ends_before: string | null;
@@ -63,8 +67,8 @@ function post(path: string, body: object) {
 }
 
 function RequestStatus({ item }: { item: Correction }) {
-  return <p>{item.state === "pending" ? "Pending" : item.state === "approved" ? "Approved" : "Rejected"}
-    {" · Submitted "}{new Date(item.submitted_at).toLocaleString()}
+  return <p><Status state={item.state}>{item.state === "pending" ? "Pending" : item.state === "approved" ? "Approved" : "Rejected"}
+    {" · Submitted "}{new Date(item.submitted_at).toLocaleString()}</Status>
     {item.decided_at && <>{ " · Decided " }{new Date(item.decided_at).toLocaleString()}</>}
     {item.stale && <> · Official identity changed. This request cannot be approved.</>}
   </p>;
@@ -123,8 +127,8 @@ export function EmployeeOfficialRecord() {
       <dl className="hr-summary">
         <dt>Personnel reference</dt><dd>{current.personnel_reference}</dd>
         <dt>Employee number</dt><dd>{current.employee_number || "Not issued"}</dd>
-        <dt>Identity verification</dt><dd>{current.verification_status}</dd>
-        <dt>Employment</dt><dd>{employmentStatuses[current.employment_status]} · As of {current.as_of}</dd>
+        <dt>Identity verification</dt><dd><Status state={current.verification_status}>{current.verification_status}</Status></dd>
+        <dt>Employment</dt><dd><Status state={current.employment_status}>{employmentStatuses[current.employment_status]}</Status> · As of {current.as_of}</dd>
         {current.starts_on && <><dt>Employment start</dt><dd>{current.starts_on}</dd></>}
         {current.ends_before && <><dt>Last employed day</dt><dd>{lastEmployedDay(current.ends_before)}</dd></>}
         {current.department_name && <><dt>Current placement</dt><dd>
@@ -132,15 +136,19 @@ export function EmployeeOfficialRecord() {
           {current.placement_effective_on && " · Effective " + current.placement_effective_on}
         </dd></>}
       </dl>
-      {!cursor && !pending && !editing && <button type="button" onClick={() => {
+      {current.classification_periods &&
+        <ClassificationHistory periods={current.classification_periods} today={current.as_of} />}
+      {!cursor && !pending && <button type="button" onClick={() => {
         setError(""); setNotice(""); setEditing(true);
       }}>Request a legal-name correction</button>}
-      {!cursor && !pending && editing && <form key={current.revision_id ?? "initial"} className="hr-fields" onSubmit={submit}>
+      {!cursor && !pending && editing && <ActionDialog title="Request a legal-name correction" busy={busy}
+        context={current.legal_identity?.full_legal_name} onClose={() => { setError(""); setEditing(false); }}>
+        <form key={current.revision_id ?? "initial"} className="hr-fields" onSubmit={submit}>
         <p>Submitting a request leaves your official record unchanged until HR approves it.</p>
         <OfficialNameFields current={current.legal_identity} required />
-        <button disabled={busy}>Submit correction request</button>
-        <button type="button" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
-      </form>}
+        {error && <p role="alert">{error}</p>}
+        <DialogActions busy={busy}><button disabled={busy}>Submit correction request</button></DialogActions>
+      </form></ActionDialog>}
       <h2>Correction request history</h2>
       {page.data?.requests.length ? <ul className="hr-records">{page.data.requests.map(item => <li key={item.id}>
         <div><strong>{item.proposed.full_legal_name}</strong><RequestStatus item={item} /></div>
@@ -192,18 +200,20 @@ export function HRCorrectionQueue() {
     {!page.data && !page.error && <p role="status">Loading requests...</p>}
     {page.data?.records.length === 0 && <p>No correction requests in your scope.</p>}
     <ul className="hr-records">{page.data?.records.map(item => <li key={item.id}>
-      <details>
-        <summary>{item.display_name} · Request #{item.id}</summary>
+      <Status state={item.state}>{item.state}{item.stale && item.state === "pending" && " · Identity changed"}</Status>
+      <DialogTrigger onClose={() => setError("")} title="Review identity correction" trigger={`${item.display_name} · Request #${item.id}`}
+        context={item.display_name} busy={busy} description="Approval immediately updates the legal name and requires renewed verification.">
+        {error && <p role="alert">{error}</p>}
         <RequestStatus item={item} />
         <p>Requested against revision {item.revision_id ?? "not recorded"}. Current revision {item.current_revision_id ?? "not recorded"}.</p>
         <h3>Current official name</h3><Names identity={item.current} />
         <h3>Proposed official name</h3><Names identity={item.proposed} />
         {item.decided_by != null && <p>Decision recorded by HR reviewer #{item.decided_by}</p>}
-        {item.state === "pending" && <>
+        <DialogActions busy={busy}>{item.state === "pending" && <>
           <button type="button" disabled={busy || item.stale} onClick={() => void decide(item, "approved")}>Approve correction</button>
-          <button type="button" disabled={busy} onClick={() => void decide(item, "rejected")}>Reject correction</button>
+          <button data-destructive="" type="button" disabled={busy} onClick={() => void decide(item, "rejected")}>Reject correction</button>
         </>}
-      </details>
+      </DialogActions></DialogTrigger>
     </li>)}</ul>
     {cursor && <button type="button" disabled={busy} onClick={() => setCursor(undefined)}>Latest requests</button>}
     {page.data?.next_cursor && <button type="button" disabled={busy}

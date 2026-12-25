@@ -32,11 +32,13 @@ test("verified intake becomes an activated Employee account through administrato
     const reference = await page.getByText(/^HR-\d{4}-\d{6,}$/).textContent();
     const record = new URL(page.url());
     await page.getByRole("button", { name: "Onboarding", exact: true }).click();
+    await page.getByText("Verify work identity", {exact:true}).click();
     await page.getByLabel("Verified work email").fill(email);
     await page.getByRole("checkbox", { name: /I verified/ }).check();
     await page.getByRole("button", { name: "Record verification" }).click();
     await page.getByText("Verified", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Submit account handoff" }).click();
+    await page.getByRole("button", { name: "Send for review" }).click();
     await page.getByRole("button", { name: "Cancel handoff" }).waitFor();
     return { record, reference };
   }

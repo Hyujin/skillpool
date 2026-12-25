@@ -19,6 +19,21 @@ function json(value: unknown, status = 200) {
 }
 afterEach(() => { vi.restoreAllMocks(); fetchApi.mockReset(); });
 
+it("distinguishes previous, current and scheduled classifications at the business date", async () => {
+  fetchApi.mockResolvedValue(json({ record: { ...record, employment_status: "active", classification_periods: [
+    { classification: "INTERN", starts_on: "2026-05-01", ends_before: "2026-12-08" },
+    { classification: "PROBATIONARY", starts_on: "2026-12-08", ends_before: "2027-01-01" },
+    { classification: "REGULAR", starts_on: "2027-01-01", ends_before: null },
+  ] }, requests: [], next_cursor: null }));
+  render(<EmployeeOfficialRecord />);
+  const history = await screen.findByRole("region", { name: "Employment classifications" });
+  const periods = history.querySelectorAll("li");
+  expect(periods).toHaveLength(3);
+  expect(periods[0]).toHaveTextContent(/^Previous · Intern · From May 1, 2026 through Dec 7, 2026$/);
+  expect(periods[1]).toHaveTextContent(/^Current · Probationary · From Dec 8, 2026 through Dec 31, 2026$/);
+  expect(periods[2]).toHaveTextContent(/^Scheduled · Regular · From Jan 1, 2027$/);
+});
+
 it("presents the legacy absence state without a correction or onboarding action", async () => {
   fetchApi.mockResolvedValue(json({ record: null, requests: [], next_cursor: null }));
   render(<EmployeeOfficialRecord />);

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from app.modules.employment_authority import EmploymentAuthority
+from app.modules.employment_authority import EmploymentAuthority, workforce_access
 
 from app.modules.manager.recommendations import capacity
 from app.shared.models import EmployeeProject
@@ -124,7 +124,7 @@ def validate_period(db, invitation, dates):
                 and authority.covers(max(today, dates.start_date), dates.end_date)) if authority.reconciled else (
                     has_active_employment(invitation, dates.start_date, dates.end_date)
                 )
-    if not eligible:
+    if not eligible or not workforce_access(db,invitation.employee_id) or not authority.access_episode_covers(max(today,dates.start_date),dates.end_date):
         raise HTTPException(422, "The dates must fall within verified active employment.")
 
 

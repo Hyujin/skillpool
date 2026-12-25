@@ -14,7 +14,7 @@ from app.main import app
 from app.modules.auth.router import get_db
 from app.modules.hr import employment
 from app.modules.hr.scope import today
-from tests.test_hr_employment import lifecycle, path, payload, token
+from tests.test_hr_employment import lifecycle, path, payload, seed_verified_identity, token
 from tests.test_hr_onboarding import account, onboarding_database
 
 
@@ -54,6 +54,8 @@ def test_upgrade_preserves_legacy_and_serializes_commencement_and_claims(number_
             INSERT INTO hr_personnel (department_id,intake_reference,prospect_name)
             VALUES (:department,:reference,'Synthetic prospect') RETURNING id
         """), dict(department=department, reference=f"NUM-FIXTURE-{index}")) for index in range(4)]
+        for person in people:
+            seed_verified_identity(db, person, hr_ids[0])
         day = today(db)
 
     def sessions():

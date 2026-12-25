@@ -36,6 +36,7 @@ test("disposable HR user creates an intake record through the live workspace", a
       await page.getByRole("combobox", { name: /^Department/ }).selectOption({ label: "Browser Department" });
       await page.getByText("No units recorded.").waitFor();
       const unit = `Verification Unit ${Date.now()}`;
+      await page.getByText("Create organizational unit", {exact:true}).click();
       await page.getByLabel("New unit name").fill(unit);
       await page.getByRole("button", { name: "Create unit" }).click();
       await page.getByText("Unit created.", { exact: true }).waitFor();

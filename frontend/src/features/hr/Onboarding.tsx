@@ -1,3 +1,6 @@
+import { businessDate, businessLabel, employmentStatuses } from "./employmentPresentation";
+import { Status } from "../../components/Status";
+import { ActionDialog, DialogActions, DialogTrigger } from "../../components/ActionDialog";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { authFetch } from "../../api/authFetch";
@@ -6,9 +9,11 @@ type Handoff = {
   id: number; version: number; state: string; reason?: string | null; submitted_at: string; verification_id: number;
 };
 type Verification = { id: number; work_email: string };
-type Onboarding = {
+export type Onboarding = {
   version: number; prospect_name: string | null; verified: boolean; verification: Verification | null;
   handoff: Handoff | null; account_status: string;
+  legal_verification_required?: boolean; commencement_on?: string | null;
+  access_code?: string | null; scheduled_access_code?: string | null;
 };
 type Review = Handoff & {
   prospect_name: string; work_email: string; department: string; intake_reference: string;
@@ -24,7 +29,7 @@ const reasons = {
   incomplete_details: "Incomplete details",
   other_policy: "Other policy reason",
 };
-const accountLabels: Record<string, string> = {
+export const accountLabels: Record<string, string> = {
   no_account: "No account linked", pending_activation: "Pending activation",
   active: "Active account", inactive: "Inactive account",
 };
@@ -71,7 +76,7 @@ function useAction() {
     catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to save changes."); }
     finally { setBusy(false); }
   }
-  return { busy, error, run };
+  return { busy, error, run, clearError: () => setError("") };
 }
 
 function LoadState({ error, retry }: { error?: string; retry: () => void }) {
@@ -83,8 +88,24 @@ function label(reason?: string | null) {
   return reason && reason in reasons ? reasons[reason as keyof typeof reasons] : "";
 }
 
-export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
-  id: string; version: number; onIdentityChanged: () => void;
+export function ApplicationAccess({ data }: { data: Onboarding }) {
+  if (data.account_status === "no_account") return <Status tone="attention">Account linkage required</Status>;
+  if (data.account_status === "pending_activation") return <Status tone="attention">Activation required</Status>;
+  if (data.access_code === "ELIGIBLE") return <Status state={data.access_code}>Eligible</Status>;
+  if (data.scheduled_access_code === "ELIGIBLE" && data.commencement_on) {
+    return <Status tone="info">Scheduled for {data.commencement_on}</Status>;
+  }
+  const labels: Record<string, string> = {
+    REACTIVATION_REQUIRED: "Administrator reactivation required",
+    ACCOUNT_INACTIVE: "Account disabled",
+    EMPLOYMENT_INELIGIBLE: "Employment ineligible",
+    ACCOUNT_CLASSIFICATION_REQUIRED: "Account classification review required",
+  };
+  return <Status state={data.access_code}>{labels[data.access_code ?? ""] ?? "Check employment access"}</Status>;
+}
+
+export function PersonnelOnboarding({ id, version, employmentStatus, officialStatus, onIdentityChanged }: {
+  id: string; version: number; employmentStatus?: keyof typeof employmentStatuses; officialStatus?: string; onIdentityChanged: () => void;
 }) {
   const path = `/hr/personnel/${encodeURIComponent(id)}/onboarding`;
   const status = useData<Onboarding>(path);
@@ -118,25 +139,52 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
 
   return <section className="hr-panel hr-onboarding">
     <h3>Onboarding</h3>
-    <ol className="hr-steps" aria-label="Onboarding progress">
-      <li><strong>Personnel record</strong><span>Created</span></li>
-      <li><strong>Identity verification</strong><span>{identityVerified ? "Verified" : "Verification required"}</span></li>
-      <li><strong>Account handoff</strong><span>{state ? state[0].toUpperCase() + state.slice(1) : "Not submitted"}</span>
+    <p className="hr-muted">Identity, account setup and employment can progress independently.</p>
+    <div className="hr-milestones" role="group" aria-label="Onboarding progress">
+      <section><h4>Personnel preparation</h4><ul className="hr-steps">
+      <li><strong>Personnel record</strong><Status tone="success">Created</Status></li>
+      <li><strong>Official identity</strong><Status state={officialStatus}>{officialStatus === "verified" ? "Verified legal identity" : businessLabel(officialStatus)}</Status></li>
+      <li><strong>Work identity verification</strong>
+        <Status tone={identityVerified ? "success" : "attention"}>{identityVerified ? "Verified" : "Verification required"}</Status>
+        {!identityVerified && data.legal_verification_required && <small>Blocked until legal identity is verified</small>}
+      </li>
+      </ul></section>
+      <section><h4>Account administration</h4><ul className="hr-steps">
+      <li><strong>Account handoff</strong>
+        <Status state={state}>{state ? businessLabel(state) : "Not submitted"}</Status>
+        {!linked && canSubmit && <small>Ready for HR submission</small>}
         {label(handoff?.reason) && <small>{label(handoff?.reason)}</small>}</li>
-      <li><strong>Administrator review</strong><span>{supersededHandoff || pendingNeedsVerification ? "Cannot be approved" : state === "pending" ? "Awaiting decision" :
-        handoff?.state === "linked" ? "Approved" : "See handoff history"}</span></li>
-      <li><strong>Account linkage</strong><span>{linked ? "Linked" : "No account linked"}</span></li>
-      <li><strong>Account activation</strong><span>{linked ? accountLabels[data.account_status] : "No account to activate"}</span></li>
-    </ol>
+      <li><strong>Administrator review</strong>
+        {supersededHandoff || pendingNeedsVerification ? <Status tone="attention">Cannot be approved</Status>
+          : state === "pending" ? <Status state={state}>Awaiting decision</Status>
+          : state === "linked" ? <Status state={state}>Approved</Status>
+          : <Status>No current approval</Status>}</li>
+      <li><strong>Account linkage</strong><Status tone={linked ? "success" : "neutral"}>{linked ? "Linked" : "No account linked"}</Status></li>
+      <li><strong>Account activation</strong>
+        <Status state={data.account_status}>{linked ? accountLabels[data.account_status] ?? "Unavailable" : "No account to activate"}</Status></li>
+      </ul></section>
+      <section><h4>Employment and access</h4><ul className="hr-steps">
+      <li><strong>Employment commencement</strong>
+        <Status state={employmentStatus}>{employmentStatus ? employmentStatuses[employmentStatus] : "Check the employment record"}
+          {data.commencement_on && " · " + businessDate(data.commencement_on)}</Status></li>
+      <li><strong>Application access</strong><ApplicationAccess data={data} /></li>
+      </ul></section>
+    </div>
     {supersededHandoff && <p role="status">
       This handoff uses a superseded verification. Return or cancel it before resubmitting.
     </p>}
     {pendingNeedsVerification && <p role="status">
       This pending handoff requires renewed identity verification. Return or cancel it before resubmitting.
     </p>}
-    <p className="hr-muted"><strong>Employment status</strong> is separate from account activation. See Employment history above.</p>
-    {!linked && <>
-      <form className="hr-fields" onSubmit={event => {
+    {data.legal_verification_required && <p>Verify the current official legal identity in Official identity before recording work identity.</p>}
+    {!linked && !identityVerified && <p>Account handoff requires current work identity verification. Open Verify work identity after completing any official identity checks.</p>}
+    {state === "returned" && <p>Address the Administrator's return reason and record renewed work identity verification before resubmitting.</p>}
+    {state === "pending" && <p>Administrator review is pending. The Administrator must provision or independently match and link the account.</p>}
+    {data.account_status === "pending_activation" && <p>The Administrator issues the activation code. The account holder completes activation using the secure activation process.</p>}
+    {data.commencement_on && <p>Employment is scheduled for {businessDate(data.commencement_on)}. Access on that date depends on activation, employment eligibility and any required Administrator authorization.</p>}
+    <p className="hr-muted">Account activation alone does not grant access. Review the start date under Manage employment.</p>
+    {!linked && <div className="hr-actions">
+      <DialogTrigger onClose={action.clearError} title="Correct intake details" description="Update the intake name. Changes require renewed work identity verification." busy={action.busy}><form className="hr-fields" onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         void action.run(async () => {
@@ -147,40 +195,48 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
       }}>
         <h4>Correct prospect details</h4>
         <label>Full name<input name="name" required maxLength={150} defaultValue={data.prospect_name ?? ""} /></label>
-        <button disabled={action.busy}>Save identity correction</button>
-      </form>
-      <form className="hr-fields" onSubmit={verify}>
+        {action.error && <p role="alert">{action.error}</p>}
+        <DialogActions busy={action.busy}><button disabled={action.busy}>Save identity correction</button></DialogActions>
+      </form></DialogTrigger>
+      <DialogTrigger onClose={action.clearError} title="Verify work identity" description="Record verification to enable a handoff for Administrator review." busy={action.busy}><form className="hr-fields" onSubmit={verify}>
         <h4>Verify identity</h4>
         <label>Verified work email<input name="email" inputMode="email" required maxLength={255}
           defaultValue={data.verification?.work_email} /></label>
         <label>Verification method<select name="method"><option value="in_person">In person</option>
           <option value="approved_record">Approved record</option></select></label>
-        <label>Opaque evidence reference (required for approved records)
+        <label>Evidence reference code (required for approved records)
           <input name="evidence" maxLength={60} autoComplete="off" /></label>
         <label><span><input type="checkbox" name="confirmed" required /> I verified this name and work email</span></label>
-        <button disabled={action.busy}>Record verification</button>
-      </form>
+        {action.error && <p role="alert">{action.error}</p>}
+        <DialogActions busy={action.busy}><button disabled={action.busy || data.legal_verification_required}>Record verification</button></DialogActions>
+      </form></DialogTrigger>
       <div className="hr-actions">
-        {(!state || state === "returned" || state === "cancelled") && <button type="button" disabled={action.busy || !canSubmit}
+        {(!state || state === "returned" || state === "cancelled") && <DialogTrigger onClose={action.clearError}
+          title={state ? "Resubmit handoff" : "Submit account handoff"} busy={action.busy || !canSubmit}
+          context={data.verification?.work_email} description="Send this verified identity to an Administrator for account creation or linkage.">
+          {action.error && <p role="alert">{action.error}</p>}
+          <DialogActions busy={action.busy}><button type="button" disabled={action.busy || !canSubmit}
           onClick={() => void action.run(async () => {
             await mutation(path + "/handoffs", { version: data.version, verification_id: data.verification?.id });
             refresh();
-          })}>{state ? "Resubmit handoff" : "Submit account handoff"}</button>}
-        {handoff?.state === "pending" && <button type="button" disabled={action.busy} onClick={() => {
-          if (!window.confirm("Cancel this pending account handoff?")) return;
+          })}>Send for review</button></DialogActions></DialogTrigger>}
+        {handoff?.state === "pending" && <DialogTrigger onClose={action.clearError} title="Cancel handoff" busy={action.busy}
+          description="Remove the pending handoff from Administrator review. Its history will be retained.">
+          {action.error && <p role="alert">{action.error}</p>}
+          <DialogActions busy={action.busy}><button type="button" disabled={action.busy} onClick={() => {
           void action.run(async () => {
             await mutation(path + `/handoffs/${handoff.id}/cancel`, { version: handoff.version });
             refresh();
           });
-        }}>Cancel handoff</button>}
+        }}>Confirm cancellation</button></DialogActions></DialogTrigger>}
       </div>
-    </>}
+    </div>}
     {action.error && <p role="alert">{action.error}</p>}
     <h4>Handoff history</h4>
     {history.value ? <>
       {!history.value.records.length && <p>No account handoffs recorded.</p>}
       <ul>{[...history.value.records, ...older].map(entry => <li key={entry.id}>
-        {new Date(entry.submitted_at).toLocaleDateString()} · {entry.state} {label(entry.reason)}
+        {new Date(entry.submitted_at).toLocaleDateString()} · <Status state={entry.state}>{businessLabel(entry.state)}</Status> {label(entry.reason)}
       </li>)}</ul>
       {(next === undefined ? history.value.next_cursor : next) != null && <button type="button" disabled={action.busy}
         onClick={() => void action.run(async () => {
@@ -193,6 +249,7 @@ export function PersonnelOnboarding({ id, version, onIdentityChanged }: {
 
 export function AccountHandoffReview() {
   const [cursor, setCursor] = useState(0);
+  const [completed, setCompleted] = useState(false);
   const [selected, setSelected] = useState<number>();
   const [reason, setReason] = useState("identity_mismatch");
   const [notice, setNotice] = useState("");
@@ -200,7 +257,7 @@ export function AccountHandoffReview() {
   const [discovery, setDiscovery] = useState("");
   const lookup = useAction();
   const action = useAction();
-  const queue = useData<Page<Review>>(`${administration}?cursor=${cursor}`);
+  const queue = useData<Page<Review>>(`${administration}?cursor=${cursor}${completed ? "&completed=true" : ""}`);
   const detail = useData<Review>(selected ? `${administration}/${selected}` : null);
   const record = detail.value;
 
@@ -231,7 +288,11 @@ export function AccountHandoffReview() {
   }
 
   return <div className="hr-fields">
-    <h2>Pending account handoffs</h2>
+    <h2>{completed ? "Account handoff history" : "Pending account handoffs"}</h2>
+    <p>HR submits handoffs after verifying a personnel record and work identity. Review the request before creating or linking an account.</p>
+    <label>Handoff view<select value={completed ? "history" : "pending"} onChange={event => {
+      setCompleted(event.target.value === "history"); setSelected(undefined); setCursor(0);
+    }}><option value="pending">Pending review</option><option value="history">Completed handoffs</option></select></label>
     <details>
       <summary>Check an existing account</summary>
       <form className="hr-actions" onSubmit={event => {
@@ -264,41 +325,50 @@ export function AccountHandoffReview() {
       <button type="button" onClick={() => setCode("")}>Hide activation code</button>
     </div>}
     {!queue.value ? <LoadState error={queue.error} retry={queue.reload} /> : <>
-      {!queue.value.records.length && <p>No pending handoffs on this page.</p>}
+      {!queue.value.records.length && <p>{completed ? "No completed handoffs found." : "No pending handoffs. New verified requests from HR appear here."}</p>}
       <ul>{queue.value.records.map(entry => <li key={entry.id}>
-        <button type="button" onClick={() => { setCode(""); setSelected(entry.id); }}>
+        {!completed && <Status state={entry.state}>Awaiting Administrator review</Status>}{" "}
+        {completed ? <p>{entry.prospect_name} / {entry.department} / {entry.intake_reference} / <Status state={entry.state}>{entry.state}</Status></p> : <button type="button" onClick={() => { setCode(""); setReason("identity_mismatch"); setSelected(entry.id); }}>
           Review {entry.prospect_name} · {entry.department} · {entry.intake_reference}
-        </button>
+        </button>}
       </li>)}</ul>
       {cursor > 0 && <button type="button" onClick={() => setCursor(0)}>First page</button>}
       {queue.value.next_cursor !== null && <button type="button"
         onClick={() => setCursor(queue.value?.next_cursor ?? 0)}>Next page</button>}
     </>}
-    {selected && (!record ? <LoadState error={detail.error} retry={detail.reload} /> : <div>
+    {selected && <ActionDialog title="Review account handoff" context={record?.prospect_name ?? "Request #" + selected}
+      busy={action.busy} onClose={() => { action.clearError(); setSelected(undefined); }}
+      description="Provision or link the verified account, or return the request to HR. Rejection is final.">
+      {action.error && <p role="alert">{action.error} <button type="button" onClick={detail.reload}>Refresh details</button></p>}
+      {!record ? <LoadState error={detail.error} retry={detail.reload} /> : <div>
       <h3>{record.prospect_name}</h3>
       <p>{record.work_email} · {record.department}</p>
       {record.candidate_id && <p>Matching employee account #{record.candidate_id}</p>}
-      <p>{!record.verification_current ? "Verification is stale. Return the handoff for correction."
+      <p><Status tone={record.verification_current && (record.match === "none" || record.match === "eligible") ? "info" : "attention"}>
+          {record.verification_current && (record.match === "none" || record.match === "eligible") ? "Review required" : "Blocked"}</Status>{" "}
+          {!record.verification_current ? "Verification is stale. Return the handoff for correction."
         : record.match === "eligible" ? "Name and verified email match an eligible account. Independently confirm identity before linking."
           : record.match === "none" ? "No account uses the verified work email." : "Account or identity conflict. Return for correction."}</p>
-      <div className="account-actions">
+      <div className="action-fields">
         {record.verification_current && record.match_issue && record.match_issue !== "stale_verification" && <p>{{
           ambiguous: "More than one account matches the verified email.",
           already_linked: "This account is already linked to a personnel record.",
           identity_mismatch: "The verified name differs from the name on the matching account.",
           ineligible_account: "The matching account is inactive, pending activation, or has an incompatible role.",
         }[record.match_issue]}</p>}
+        <label>Decision reason<select value={reason} onChange={event => setReason(event.target.value)}>
+          {Object.entries(reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </select></label>
+        <DialogActions busy={action.busy}>
         {record.verification_current && record.match === "eligible" && <button type="button" disabled={action.busy}
           onClick={() => decide("link")}>Confirm identity and link account</button>}
         {record.verification_current && record.match === "none" && <button type="button" disabled={action.busy}
           onClick={() => decide("provision")}>Provision Employee account</button>}
-        <label>Decision reason<select value={reason} onChange={event => setReason(event.target.value)}>
-          {Object.entries(reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </select></label>
         <button type="button" disabled={action.busy} onClick={() => decide("return")}>Return for correction</button>
-        <button type="button" disabled={action.busy} onClick={() => decide("reject")}>Reject handoff</button>
+        <button data-destructive="" type="button" disabled={action.busy} onClick={() => decide("reject")}>Reject handoff</button>
+        </DialogActions>
       </div>
-    </div>)}
-    {action.error && <p role="alert">{action.error} <button type="button" onClick={detail.reload}>Refresh details</button></p>}
+    </div>}
+    </ActionDialog>}
   </div>;
 }

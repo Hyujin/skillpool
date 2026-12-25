@@ -104,7 +104,9 @@ def test_requests_validate_and_hr_decisions_preserve_downstream_state(client, db
     assert after["record"]["verification_status"] == "unverified"
     assert after["requests"][0]["state"] == "approved" and after["requests"][0]["decided_at"]
     assert "decided_by" not in after["requests"][0]
-    assert checked(client.get(employment, headers=hr)) == payload_before
+    assert checked(client.get(employment, headers=hr)) == {
+        **payload_before, "identity_verification_status": "unverified",
+    }
     assert db_session.execute(text("""
         SELECT e.full_name,h.state,e.is_active FROM hr_account_handoffs h
         JOIN hr_personnel p ON p.id=h.personnel_id JOIN employees e ON e.id=p.employee_id
